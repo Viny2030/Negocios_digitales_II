@@ -332,14 +332,22 @@ periódico (semanal por default):
    Ambos se pueden desactivar del todo con `ENABLE_SCHEDULER=false` y
    disparar a mano (cron externo, GitHub Actions, etc.) contra
    `POST /tracking/run-daily-job` / `POST /tracking/discover-and-track`.
-   Como respaldo del `daily_channel_snapshot` interno, el repo también trae
-   `.github/workflows/daily-job.yml`: un cron de GitHub Actions (10:00 UTC,
-   1 hora después del snapshot interno) que llama al mismo endpoint por
-   HTTP — útil si el contenedor se reinició justo en la ventana del
-   scheduler interno. Necesita los secrets `APP_BASE_URL` (la URL pública
-   del deploy) y, opcionalmente, `ADMIN_TOKEN` cargados en GitHub (Settings
-   → Secrets and variables → Actions); sin `APP_BASE_URL` cada corrida
-   falla rápido con un mensaje explicando qué falta, no rompe nada.
+
+   **Hoy la foto diaria la toma GitHub Actions, no la PC ni el scheduler
+   interno.** `.github/workflows/levantamiento-canales.yml` corre
+   `scripts/levantar_canales.py` en el runner todos los días a las 15:00 UTC
+   (12:00 Argentina) y `levantamiento-canales-respaldo.yml` vuelve a mirar a
+   las 21:00 UTC por si el principal falló; la base viaja entre corridas
+   como artifact cifrado y se baja a la PC con `scripts/descargar_base.ps1`.
+   Por eso, al levantar la API en local para ver el dashboard, usá
+   `ENABLE_SCHEDULER=false` en `.env`: con el scheduler prendido la PC toma
+   una segunda foto que gasta cuota de YouTube y escribe en una base local
+   que el próximo `descargar_base.ps1` pisa. No hace falta ninguna tarea
+   programada de Windows (las de "rutina diaria" y "servidor" se retiraron).
+   `.github/workflows/daily-job.yml` queda deshabilitado hasta que haya un
+   deploy público: llama a `POST /tracking/run-daily-job` por HTTP y
+   necesita el secret `APP_BASE_URL` con la URL pública del deploy (y,
+   opcionalmente, `ADMIN_TOKEN`).
 
 Por default usa SQLite (`DATABASE_URL`, un único archivo `channel_analytics.db`
 en la raíz del proyecto, cero infraestructura extra). Para escalar a
