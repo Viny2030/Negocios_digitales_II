@@ -13,11 +13,13 @@ justamente lo que se cobra.
 import time
 
 from fastapi import APIRouter, Depends, Query
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_full_access, verify_admin_token
 from app.core.config import get_settings
 from app.core.exceptions import ChannelNotFoundError, InsufficientDataError, TrackedChannelNotFoundError
+from app.db.models import ChannelType
 from app.db.session import get_session
 from app.models.domain import Platform
 from app.models.schemas import (
@@ -46,6 +48,7 @@ from app.services.tracked_channels import (
     get_or_create_channel_type_by_name,
     get_tracked,
     latest_snapshot,
+    latest_snapshots_by_channel,
     list_tracked,
     snapshot_history,
     upsert_snapshot_from_channel,
@@ -71,11 +74,20 @@ def _snapshot_out(snapshot) -> ChannelSnapshotOut | None:
     )
 
 
-async def _tracked_out(session: AsyncSession, tracked) -> TrackedChannelOut:
-    snap = await latest_snapshot(session, tracked.id)
-    channel_type = (
-        await get_channel_type(session, tracked.channel_type_id) if tracked.channel_type_id else None
-    )
+_NOT_LOADED = object()
+
+
+async def _tracked_out(
+    session: AsyncSession, tracked, snap=_NOT_LOADED, types_by_id: dict | None = None,
+) -> TrackedChannelOut:
+    if snap is _NOT_LOADED:
+        snap = await latest_snapshot(session, tracked.id)
+    if not tracked.channel_type_id:
+        channel_type = None
+    elif types_by_id is not None:
+        channel_type = types_by_id.get(tracked.channel_type_id)
+    else:
+        channel_type = await get_channel_type(session, tracked.channel_type_id)
     return TrackedChannelOut(
         id=tracked.id, platform=tracked.platform, native_id=tracked.native_id, handle=tracked.handle,
         label=tracked.label, name=tracked.name, url=tracked.url, country=tracked.country,
@@ -208,7 +220,10 @@ async def list_tracked_channels(
 ) -> TrackedChannelListResponse:
     start = time.perf_counter()
     tracked_list = await list_tracked(session, active_only=not include_inactive)
-    channels = [await _tracked_out(session, tc) for tc in tracked_list]
+    # Las últimas fotos se traen en lote: una consulta por canal tardaba ~12 s con 2000 canales.
+    latest = await latest_snapshots_by_channel(session, [tc.id for tc in tracked_list])
+    types_by_id = {t.id: t for t in (await session.execute(select(ChannelType))).scalars()}
+    channels = [await _tracked_out(session, tc, latest.get(tc.id), types_by_id) for tc in tracked_list]
     elapsed_ms = (time.perf_counter() - start) * 1000
     return TrackedChannelListResponse(
         meta=ExecutionMeta(response_time_ms=round(elapsed_ms, 2)), channels=channels,
