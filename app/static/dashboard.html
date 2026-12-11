@@ -676,10 +676,10 @@
 
     <div class="card card-accent aqua">
       <h3>Stock por país</h3>
-      <p class="card-sub">País que declara cada canal en YouTube (es opcional: los que no lo cargan quedan como "Sin país"). Se actualiza solo con cada foto diaria, sin gastar cuota extra. Siempre sobre todos los canales activos, sin importar el filtro de arriba. Hacé clic en un país para filtrar la tabla.</p>
+      <p class="card-sub">País que declara cada canal en YouTube. Si el canal no lo declara, se usa un país <strong>estimado</strong>: el país de las tendencias de YouTube donde más aparecen sus videos (se calcula cada semana). La columna "Estimados" dice cuántos de cada país salen de esa estimación y no de un dato del canal. Siempre sobre todos los canales activos, sin importar el filtro de arriba. Hacé clic en un país para filtrar la tabla.</p>
       <div style="overflow-x:auto;">
         <table class="data-table" id="country-table">
-          <thead><tr><th>País</th><th class="num">Canales</th><th class="num">% del stock</th></tr></thead>
+          <thead><tr><th>País</th><th class="num">Canales</th><th class="num">Estimados</th><th class="num">% del stock</th></tr></thead>
           <tbody id="country-tbody"></tbody>
         </table>
       </div>
@@ -1830,7 +1830,7 @@
         <td><span class="dot ${tc.platform}"></span> ${PLATFORM_LABEL[tc.platform] || tc.platform}</td>
         <td>${nameLabel}<div class="card-sub" style="margin:0;">${escapeHtml(tc.handle || tc.native_id)}</div></td>
         <td>${typeCell}</td>
-        <td title="${escapeHtml(countryName(tc.country))}">${tc.country ? escapeHtml(tc.country) : '<span class="card-sub" style="margin:0;">—</span>'}</td>
+        <td title="${escapeHtml(tc.country ? countryName(tc.country) : tc.country_estimated ? countryName(tc.country_estimated) + " (estimado por tendencias, el canal no declara país)" : countryName(null))}">${tc.country ? escapeHtml(tc.country) : tc.country_estimated ? `${escapeHtml(tc.country_estimated)} <span class="card-sub" style="margin:0;">est.</span>` : '<span class="card-sub" style="margin:0;">—</span>'}</td>
         <td class="num">${snap ? fmtCompact(snap.followers) : "—"}</td>
         <td class="num">${snap ? fmtPct(snap.normalized_er) : "—"}</td>
         <td>${tierChip}</td>
@@ -1943,7 +1943,7 @@
   // Nombre del país en español a partir del código ISO ("AR" -> "Argentina").
   const regionNames = (() => { try { return new Intl.DisplayNames(["es"], { type: "region" }); } catch (e) { return null; } })();
   function countryName(code) {
-    if (!code) return "Sin país declarado";
+    if (!code) return "Sin país";
     try { return (regionNames && regionNames.of(code)) || code; } catch (e) { return code; }
   }
 
@@ -1952,7 +1952,7 @@
     const current = data.country_filter || "";
     select.innerHTML = `<option value="">Todos los países</option>` + data.by_country.map(row => {
       const value = row.country || "none";
-      const label = row.country ? `${countryName(row.country)} (${row.country})` : "Sin país declarado";
+      const label = row.country ? `${countryName(row.country)} (${row.country})` : "Sin país (ni estimado)";
       return `<option value="${escapeHtml(value)}">${escapeHtml(label)} · ${fmtInt(row.channel_count)}</option>`;
     }).join("");
     select.value = current;
@@ -1963,8 +1963,9 @@
       const share = total ? (row.channel_count / total * 100).toFixed(1) : "0.0";
       const selected = value === current ? ' class="selected-row"' : "";
       return `<tr data-selectable data-country="${escapeHtml(value)}"${selected}>
-        <td>${row.country ? `${escapeHtml(countryName(row.country))} <span class="card-sub" style="margin:0;">${escapeHtml(row.country)}</span>` : "<em>Sin país declarado</em>"}</td>
+        <td>${row.country ? `${escapeHtml(countryName(row.country))} <span class="card-sub" style="margin:0;">${escapeHtml(row.country)}</span>` : "<em>Sin país (ni estimado)</em>"}</td>
         <td class="num">${fmtInt(row.channel_count)}</td>
+        <td class="num">${row.estimated_count ? fmtInt(row.estimated_count) : "—"}</td>
         <td class="num">${share}%</td>
       </tr>`;
     }).join("");

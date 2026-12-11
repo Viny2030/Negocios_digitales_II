@@ -405,10 +405,13 @@ class ChannelTypeStock(BaseModel):
 
 
 class CountryCount(BaseModel):
-    """Cuántos canales activos declaran un país dado (None = no declaran país)."""
+    """Cuántos canales activos son de un país (declarado o estimado; None = ninguno de los dos)."""
 
-    country: str | None = Field(None, description="ISO 3166-1 alfa-2; None = canales sin país declarado")
+    country: str | None = Field(None, description="ISO 3166-1 alfa-2; None = sin país declarado ni estimado")
     channel_count: int
+    estimated_count: int = Field(
+        0, description="Cuántos de `channel_count` no declaran país y se cuentan por el país estimado",
+    )
 
 
 class CatalogStockResponse(BaseModel):
@@ -416,7 +419,7 @@ class CatalogStockResponse(BaseModel):
 
     meta: ExecutionMeta
     country_filter: str | None = Field(
-        None, description="País por el que se filtró la tabla ('none' = sin país declarado); None = todos",
+        None, description="País por el que se filtró la tabla ('none' = sin país declarado ni estimado); None = todos",
     )
     by_country: list[CountryCount] = Field(
         ..., description="Stock de canales activos por país, siempre sobre TODOS los canales (no se filtra)",
@@ -478,6 +481,9 @@ class TrackedChannelOut(BaseModel):
     name: str | None = None
     url: str | None = None
     country: str | None = Field(None, description="País declarado por el canal (ISO alfa-2). None = no declara.")
+    country_estimated: str | None = Field(
+        None, description="País estimado por tendencias, solo si no declara país (ISO alfa-2). No es un dato del canal.",
+    )
     active: bool
     created_at: datetime
     latest_snapshot: ChannelSnapshotOut | None = None

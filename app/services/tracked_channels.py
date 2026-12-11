@@ -6,10 +6,11 @@ SQLAlchemy que usan tanto los endpoints de `/api/v1/tracking/*` y
 `/api/v1/catalog/*` como el worker diario.
 """
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import ChannelTypeInUseError, ChannelTypeNotFoundError, DuplicateChannelTypeError
@@ -292,23 +293,33 @@ async def catalog_summary(session: AsyncSession) -> dict:
 NO_COUNTRY = "none"
 
 
+# País con el que se agrupa y filtra: el declarado y, si el canal no declara, el estimado.
+EFFECTIVE_COUNTRY = func.coalesce(TrackedChannel.country, TrackedChannel.country_estimated)
+
+
 def _country_filter(country: str | None):
-    """Condición sobre `TrackedChannel.country`: None = sin filtro, "none" = sin país declarado."""
+    """Condición sobre el país (declarado o, si no hay, estimado): None = sin filtro, "none" = sin
+    país declarado ni estimado."""
     if country is None:
         return TrackedChannel.active.is_(True)
     if country == NO_COUNTRY:
-        return TrackedChannel.country.is_(None)
-    return TrackedChannel.country == country.upper()
+        return EFFECTIVE_COUNTRY.is_(None)
+    return EFFECTIVE_COUNTRY == country.upper()
 
 
 async def stock_by_country(session: AsyncSession) -> list[dict]:
-    """Canales ACTIVOS por país declarado, de mayor a menor; los sin país van al final."""
+    """Canales ACTIVOS por país (declarado o estimado), de mayor a menor; los sin país van al
+    final. `estimated_count` dice cuántos de cada país son estimados y no declarados."""
+    estimated = (TrackedChannel.country.is_(None) & TrackedChannel.country_estimated.is_not(None))
     stmt = (
-        select(TrackedChannel.country, func.count())
+        select(EFFECTIVE_COUNTRY, func.count(), func.sum(case((estimated, 1), else_=0)))
         .where(TrackedChannel.active.is_(True))
-        .group_by(TrackedChannel.country)
+        .group_by(EFFECTIVE_COUNTRY)
     )
-    rows = [{"country": country, "channel_count": count} for country, count in (await session.execute(stmt)).all()]
+    rows = [
+        {"country": country, "channel_count": count, "estimated_count": int(est or 0)}
+        for country, count, est in (await session.execute(stmt)).all()
+    ]
     rows.sort(key=lambda r: (r["country"] is None, -r["channel_count"], r["country"] or ""))
     return rows
 
@@ -321,7 +332,8 @@ async def catalog_stock(
     uno de los últimos `days` días calendario — la pestaña "Actualización" del dashboard. Los días
     sin corrida del job aparecen con 0 a propósito: el hueco es justamente lo que hay que ver.
 
-    `country` filtra todo por país declarado ("AR", o "none" para los que no declaran país);
+    `country` filtra todo por país declarado o, si el canal no declara, estimado ("AR", o
+    "none" para los que no tienen ninguno de los dos);
     `by_country` se calcula siempre sobre todos los canales, para poder comparar.
 
     `today` usa `date.today()` por default, igual que `upsert_snapshot_from_channel` al fechar las
@@ -404,6 +416,57 @@ async def catalog_stock(
         "days_since_last_snapshot": (today - latest).days if latest else None,
         "last_fetched_at": last_fetched_at,
     }
+
+
+# ─────────────────────────────────────────────────────────────────────────
+# País estimado de los canales que no declaran país
+# ─────────────────────────────────────────────────────────────────────────
+
+def pick_estimated_country(regions: Counter | None) -> str | None:
+    """El país de tendencias con MÁS videos del canal; empate o sin datos = None (no se adivina)."""
+    if not regions:
+        return None
+    ranked = regions.most_common(2)
+    if len(ranked) > 1 and ranked[0][1] == ranked[1][1]:
+        return None
+    return ranked[0][0]
+
+
+@dataclass
+class EstimateCountriesResult:
+    candidates: int  # activos de YouTube sin país declarado ni estimado
+    estimated: int
+    by_country: Counter = field(default_factory=Counter)
+
+
+async def estimate_missing_countries(session: AsyncSession) -> EstimateCountriesResult:
+    """
+    Completa `country_estimated` de los canales activos de YouTube que no declaran país (y no
+    tienen estimación todavía) con el país de las tendencias donde más aparecen sus videos
+    (`YouTubeCollector.trending_regions_by_channel`, 15 categorías × `DISCOVER_REGION_CODES`).
+    Un canal que hoy no está en tendencias, o que empata entre países, queda sin estimar y se
+    vuelve a intentar en la próxima corrida. Nunca toca `country` (el dato declarado).
+    Si no hay candidatos no consulta la API.
+    """
+    from app.services.collectors.youtube import YouTubeCollector
+
+    stmt = select(TrackedChannel).where(
+        TrackedChannel.active.is_(True), TrackedChannel.platform == Platform.YOUTUBE.value,
+        TrackedChannel.country.is_(None), TrackedChannel.country_estimated.is_(None),
+    )
+    candidates = list((await session.execute(stmt)).scalars())
+    result = EstimateCountriesResult(candidates=len(candidates), estimated=0)
+    if not candidates:
+        return result
+    regions_by_channel = await YouTubeCollector().trending_regions_by_channel()
+    for tracked in candidates:
+        country = pick_estimated_country(regions_by_channel.get(tracked.native_id))
+        if country:
+            tracked.country_estimated = country
+            result.estimated += 1
+            result.by_country[country] += 1
+    await session.commit()
+    return result
 
 
 # ─────────────────────────────────────────────────────────────────────────

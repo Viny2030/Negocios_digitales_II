@@ -2,10 +2,14 @@
 # Recorre las tendencias de YouTube (15 categorías × DISCOVER_REGION_CODES: AR, MX, ES, US, CO,
 # CL, PE, UY × 4 páginas) y suma al seguimiento canales que todavía no están en la base, hasta
 # llegar a `objetivo_canales` activos. Los que ya están (activos o dados de baja) no se tocan.
-# Si ya se llegó al objetivo, no consulta la API.
+# Si ya se llegó al objetivo, no busca canales.
+# Después estima el país de los canales activos que no lo declaran: el país de tendencias donde
+# más aparecen sus videos. Va a `country_estimated` (nunca pisa el país declarado) y el dashboard
+# lo marca como estimado. Los que hoy no están en tendencias se reintentan la semana siguiente.
 #
-# Cuota de YouTube: unas 480 unidades de tendencias + 1 por cada canal nuevo (muestreo de
-# videos recientes), lejos de las 10.000 por día aunque coincida con la foto diaria.
+# Cuota de YouTube: unas 480 unidades de tendencias para buscar + 1 por cada canal nuevo
+# (muestreo de videos recientes) + otras 480 para estimar países (solo si hay canales sin país),
+# lejos de las 10.000 por día aunque coincida con la foto diaria.
 #
 # Corre los domingos a las 11:17 UTC (08:17 Argentina), antes de la foto principal de las
 # 13:17 UTC, en un minuto que no es en punto: GitHub demora y saltea más los horarios en punto.

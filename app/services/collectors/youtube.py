@@ -14,6 +14,7 @@ y cientos de miles de lecturas de canal.
 """
 import asyncio
 import logging
+from collections import Counter
 
 import httpx
 
@@ -179,8 +180,25 @@ class YouTubeCollector(BaseCollector):
                 results[category_id] = await self._fetch_channels_batch(client, channel_ids, with_engagement=False)
             return results
 
+    async def trending_regions_by_channel(self, region_codes: list[str] | None = None) -> dict[str, Counter]:
+        """
+        Para cada canal que aparece en las tendencias (`chart=mostPopular`, todas las categorías
+        de `DISCOVER_CATEGORY_IDS` × `region_codes`), cuántos de sus videos aparecieron en cada
+        país: `{channel_id: Counter({"AR": 3, "MX": 1})}`. Es la base de la estimación de país de
+        los canales que no lo declaran. Mismo costo que `discover_by_category` sin el
+        `channels.list`: 1 unidad por página. Sin credenciales devuelve `{}` (no hay mock: una
+        estimación inventada no sirve).
+        """
+        if not await self.is_configured():
+            return {}
+        regions = region_codes or settings.DISCOVER_REGION_CODES
+        counts: dict[str, Counter] = {}
+        async with httpx.AsyncClient(timeout=settings.HTTP_TIMEOUT_SECONDS) as client:
+            await self._discover_trending_channel_ids_by_category(client, regions, region_counts=counts)
+        return counts
+
     async def _discover_trending_channel_ids_by_category(
-        self, client: httpx.AsyncClient, region_codes: list[str]
+        self, client: httpx.AsyncClient, region_codes: list[str], region_counts: dict[str, Counter] | None = None,
     ) -> dict[str, list[str]]:
         """
         Para cada categoría en `DISCOVER_CATEGORY_IDS`, combina el trending
@@ -229,6 +247,8 @@ class YouTubeCollector(BaseCollector):
                     break
                 for item in data.get("items", []):
                     channel_id = item.get("snippet", {}).get("channelId")
+                    if channel_id and region_counts is not None:
+                        region_counts.setdefault(channel_id, Counter())[region_code] += 1
                     if channel_id and channel_id not in seen_by_category[category_id]:
                         seen_by_category[category_id].add(channel_id)
                         by_category[category_id].append(channel_id)
