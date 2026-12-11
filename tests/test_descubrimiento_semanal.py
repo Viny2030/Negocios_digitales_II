@@ -142,3 +142,22 @@ def test_workflow_semanal_reusa_el_principal():
 def test_regiones_por_default_incluyen_latam():
     regions = Settings(_env_file=None).DISCOVER_REGION_CODES
     assert regions == ["AR", "MX", "ES", "US", "CO", "CL", "PE", "UY"]
+
+
+async def test_respaldo_avisa_dias_sin_foto_con_la_base_real(factory, outputs):
+    """La consulta de huecos de `run()` contra una base: hoy ya está, falta un día de la semana."""
+    from datetime import date, timedelta
+
+    from app.db.models import ChannelMetricSnapshot
+
+    today = date.today()
+    async with factory() as session:
+        tracked = await create_tracked(session, Platform.YOUTUBE, "UC_mock_hueco", "@hueco", None, None, None)
+        for back in (0, 1, 2, 4, 5):  # falta el día de hace 3 días
+            session.add(ChannelMetricSnapshot(tracked_channel_id=tracked.id, snapshot_date=today - timedelta(days=back)))
+        await session.commit()
+
+    assert await lc.run(only_if_missing=True) == lc.EXIT_OK
+    text = outputs.read_text(encoding="utf-8")
+    assert "resultado=ya_estaba" in text
+    assert f"dias_sin_foto={(today - timedelta(days=3)).isoformat()}\n" in text

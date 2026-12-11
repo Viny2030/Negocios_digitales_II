@@ -335,9 +335,11 @@ periódico (semanal por default):
 
    **Hoy la foto diaria la toma GitHub Actions, no la PC ni el scheduler
    interno.** `.github/workflows/levantamiento-canales.yml` corre
-   `scripts/levantar_canales.py` en el runner todos los días a las 15:00 UTC
-   (12:00 Argentina) y `levantamiento-canales-respaldo.yml` vuelve a mirar a
-   las 21:00 UTC por si el principal falló; la base viaja entre corridas
+   `scripts/levantar_canales.py` en el runner todos los días a las 13:17 UTC
+   (10:17 Argentina) y `levantamiento-canales-respaldo.yml` vuelve a mirar a
+   las 17:47, 20:29 y 22:53 UTC por si el principal falló (sin gastar cuota
+   si la foto ya está). Cada corrida revisa los últimos 7 días y el mail
+   avisa si alguno quedó sin foto; la base viaja entre corridas
    como artifact cifrado y se baja a la PC con `scripts/descargar_base.ps1`.
    Los canales nuevos también los suma GitHub Actions:
    `descubrimiento-canales.yml` corre los domingos a las 11:17 UTC

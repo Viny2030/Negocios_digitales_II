@@ -17,6 +17,11 @@ workflow no reemplaza la base anterior por una que no suma nada.
 `--solo-si-falta`: si hoy ya tienen foto al menos el 98% de los canales activos, no consulta la
 API (no gasta cuota) y lo informa. Es lo que hace el workflow de respaldo.
 
+Revisa también los últimos `GAP_WINDOW_DAYS` días (sin contar hoy) y, si alguno quedó sin
+ninguna foto, lo agrega al resumen y escribe `dias_sin_foto=AAAA-MM-DD,...` en `GITHUB_OUTPUT`
+para que el mail lo avise en el asunto. Una foto perdida no se recupera (la API de YouTube no da
+el histórico), pero así el hueco se ve el mismo día.
+
 `--descubrir-hasta N`: en vez de la foto diaria, busca canales NUEVOS en las tendencias de
 YouTube (todas las categorías × `DISCOVER_REGION_CODES`) y los suma al seguimiento hasta llegar
 a N canales activos. Los que ya están en la base (activos o dados de baja) no cuentan ni se
@@ -34,7 +39,7 @@ import argparse
 import asyncio
 import os
 import sys
-from datetime import date
+from datetime import date, timedelta
 
 from app.core.config import Settings, get_settings
 
@@ -47,6 +52,9 @@ EXIT_EMPTY_DATABASE = 3
 # No se exige el 100%: un canal borrado de YouTube no vuelve nunca y haría correr el respaldo
 # todos los días gastando cuota por nada.
 ALREADY_DONE_SHARE = 0.98
+
+# Días hacia atrás (sin contar hoy) en los que se buscan fotos faltantes.
+GAP_WINDOW_DAYS = 7
 
 
 def config_problems(settings: Settings) -> list[str]:
@@ -61,6 +69,26 @@ def config_problems(settings: Settings) -> list[str]:
 
 def already_done(snapshots_today: int, active_channels: int) -> bool:
     return active_channels > 0 and snapshots_today >= active_channels * ALREADY_DONE_SHARE
+
+
+def missing_days(dates_with_snapshots: set[date], first_snapshot: date | None, today: date) -> list[date]:
+    """Días de la ventana (desde `first_snapshot`, nunca antes) sin ninguna foto, sin contar hoy."""
+    if first_snapshot is None:
+        return []
+    start = max(first_snapshot, today - timedelta(days=GAP_WINDOW_DAYS))
+    days = [start + timedelta(days=i) for i in range((today - start).days)]
+    return [d for d in days if d not in dates_with_snapshots]
+
+
+def missing_days_markdown(days: list[date]) -> str:
+    if not days:
+        return ""
+    listed = ", ".join(f"{d:%d/%m/%Y}" for d in days)
+    return (
+        f"\n### Días sin foto (últimos {GAP_WINDOW_DAYS})\n\n"
+        f"{listed}. Esas fotos no se pueden recuperar; revisar en Actions si el workflow no corrió "
+        "o falló ese día.\n"
+    )
 
 
 def summary_markdown(result, active_channels: int) -> str:
@@ -116,7 +144,8 @@ def discovery_complete_markdown(active_channels: int, target: int) -> str:
 SAVE_RESULTS = {"tomada", "descubiertos"}
 
 
-def _write_outputs(summary: str, resultado: str | None) -> None:
+def _write_outputs(summary: str, resultado: str | None, gaps: list[date] | None = None) -> None:
+    summary += missing_days_markdown(gaps or [])
     print(summary)
     for env_name in ("RESUMEN_PATH", "GITHUB_STEP_SUMMARY"):
         path = os.environ.get(env_name)
@@ -129,6 +158,9 @@ def _write_outputs(summary: str, resultado: str | None) -> None:
             fh.write(f"resultado={resultado}\n")
             if resultado in SAVE_RESULTS:
                 fh.write("guardar=true\n")
+    if output and gaps:
+        with open(output, "a", encoding="utf-8") as fh:
+            fh.write(f"dias_sin_foto={','.join(d.isoformat() for d in gaps)}\n")
 
 
 async def run(only_if_missing: bool = False) -> int:
@@ -157,20 +189,26 @@ async def run(only_if_missing: bool = False) -> int:
             .join(TrackedChannel, ChannelMetricSnapshot.tracked_channel_id == TrackedChannel.id)
             .where(TrackedChannel.active.is_(True), ChannelMetricSnapshot.snapshot_date == today)
         )).scalar_one()
+        first_snapshot = (await session.execute(select(func.min(ChannelMetricSnapshot.snapshot_date)))).scalar_one()
+        recent_dates = set((await session.execute(
+            select(ChannelMetricSnapshot.snapshot_date).distinct()
+            .where(ChannelMetricSnapshot.snapshot_date >= today - timedelta(days=GAP_WINDOW_DAYS))
+        )).scalars())
+    gaps = missing_days(recent_dates, first_snapshot, today)
     if active_channels == 0:
         print("ERROR: la base no tiene canales activos; no se toma la foto.", file=sys.stderr)
         return EXIT_EMPTY_DATABASE
 
     if only_if_missing and already_done(snapshots_today, active_channels):
-        _write_outputs(already_done_markdown(snapshots_today, active_channels, today), "ya_estaba")
+        _write_outputs(already_done_markdown(snapshots_today, active_channels, today), "ya_estaba", gaps)
         return EXIT_OK
 
     result = await run_daily_snapshot()
     if result.snapshots_created + result.snapshots_updated == 0:
-        _write_outputs(summary_markdown(result, active_channels), None)
+        _write_outputs(summary_markdown(result, active_channels), None, gaps)
         print("ERROR: ningún canal quedó con foto (¿cuota agotada o clave inválida?).", file=sys.stderr)
         return EXIT_NO_SNAPSHOTS
-    _write_outputs(summary_markdown(result, active_channels), "tomada")
+    _write_outputs(summary_markdown(result, active_channels), "tomada", gaps)
     return EXIT_OK
 
 
