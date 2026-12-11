@@ -8,7 +8,7 @@
 # videos recientes), lejos de las 10.000 por día aunque coincida con la foto diaria.
 #
 # Corre los domingos a las 11:17 UTC (08:17 Argentina), antes de la foto principal de las
-# 15:00, en un minuto que no es en punto: GitHub demora y saltea más los horarios en punto.
+# 13:17 UTC, en un minuto que no es en punto: GitHub demora y saltea más los horarios en punto.
 # Para cambiar el objetivo, editar `objetivo_canales` abajo (el tope de la app es
 # DISCOVER_MAX_LIMIT, 2000 por default) o correrlo a mano desde Actions > Run workflow.
 name: Búsqueda semanal de canales

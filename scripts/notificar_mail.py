@@ -10,6 +10,7 @@ Variables de entorno:
   ESTADO   resultado del job: success | failure | cancelled
   MODO     principal | respaldo | descubrimiento
   FOTO     tomada | ya_estaba | descubiertos | completo | vacío (no se llegó a tomar)
+  DIAS_SIN_FOTO  fechas AAAA-MM-DD separadas por coma de los últimos 7 días sin foto (opcional)
   RUN_URL  link a la corrida en GitHub
   RESUMEN_PATH  archivo Markdown con el detalle (opcional)
 
@@ -26,7 +27,7 @@ from pathlib import Path
 PREFIX = "[Channel Analytics]"
 
 
-def build_subject(estado: str, modo: str, foto: str) -> str:
+def build_subject(estado: str, modo: str, foto: str, dias_sin_foto: str = "") -> str:
     if modo == "descubrimiento":
         quien = "Búsqueda semanal de canales"
     elif modo == "respaldo":
@@ -45,7 +46,11 @@ def build_subject(estado: str, modo: str, foto: str) -> str:
         resultado = "CANCELADO"
     else:
         resultado = "FALLÓ, revisar"
-    return f"{PREFIX} {quien}: {resultado}"
+    subject = f"{PREFIX} {quien}: {resultado}"
+    days = [d for d in dias_sin_foto.split(",") if d]
+    if days:
+        subject += f" | ATENCIÓN: {len(days)} día(s) sin foto"
+    return subject
 
 
 def build_body(estado: str, run_url: str, resumen: str, modo: str = "principal") -> str:
@@ -58,8 +63,8 @@ def build_body(estado: str, run_url: str, resumen: str, modo: str = "principal")
         )
     elif estado != "success":
         parts.append(
-            "La corrida no terminó bien. Si fue la principal, el respaldo de las 21:00 UTC lo "
-            "reintenta; si fue el respaldo, hoy queda sin foto salvo que se corra a mano "
+            "La corrida no terminó bien. Si fue la principal, los respaldos de las 17:47, 20:29 y "
+            "22:53 UTC lo reintentan; si fue el último respaldo, hoy queda sin foto salvo que se corra a mano "
             "(Actions > Levantamiento diario de canales > Run workflow)."
         )
     parts.append(resumen.strip() or "Sin detalle: la corrida falló antes de tomar la foto.")
@@ -81,7 +86,10 @@ def main() -> int:
     resumen = Path(resumen_path).read_text(encoding="utf-8") if resumen_path and Path(resumen_path).exists() else ""
 
     message = EmailMessage()
-    message["Subject"] = build_subject(estado, os.environ.get("MODO", "principal"), os.environ.get("FOTO", ""))
+    message["Subject"] = build_subject(
+        estado, os.environ.get("MODO", "principal"), os.environ.get("FOTO", ""),
+        os.environ.get("DIAS_SIN_FOTO", ""),
+    )
     message["From"] = user
     message["To"] = to
     message.set_content(build_body(

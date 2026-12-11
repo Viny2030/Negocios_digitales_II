@@ -90,7 +90,9 @@ def test_los_dos_workflows_existen_y_comparten_la_logica():
     assert "workflow_call:" in principal
     assert "uses: ./.github/workflows/levantamiento-canales.yml" in respaldo
     assert "modo: respaldo" in respaldo
-    assert 'cron: "0 15 * * *"' in principal and 'cron: "0 21 * * *"' in respaldo
+    assert 'cron: "17 13 * * *"' in principal
+    for cron in ('"47 17 * * *"', '"29 20 * * *"', '"53 22 * * *"'):
+        assert f"cron: {cron}" in respaldo
     # Nunca dos corridas a la vez sobre la misma base.
     assert "group: levantamiento-canales" in principal
 
@@ -103,3 +105,50 @@ def test_el_workflow_no_usa_mock_ni_sube_la_base_sin_cifrar():
     assert "path: channel_analytics.db\n" not in principal
     # La base solo se reemplaza si cambió de verdad (foto tomada o canales nuevos).
     assert principal.count("steps.foto.outputs.guardar == 'true'") >= 2
+
+
+# --- Días sin foto -------------------------------------------------------------------------
+
+HOY = date(2026, 12, 11)
+
+
+def _dias(*nums):
+    return {date(2026, 12, n) for n in nums}
+
+
+def test_detecta_el_dia_sin_foto():
+    assert lc.missing_days(_dias(4, 5, 6, 7, 8, 9, 10), date(2026, 11, 27), HOY) == []
+    assert lc.missing_days(_dias(4, 5, 6, 7, 8, 9, 10) - {date(2026, 12, 7)}, date(2026, 11, 27), HOY) == [
+        date(2026, 12, 7)
+    ]
+
+
+def test_no_cuenta_hoy_ni_dias_anteriores_a_la_primera_foto():
+    # Hoy todavía puede faltar (lo toma esta misma corrida); antes de la primera foto no hay hueco.
+    assert lc.missing_days(_dias(9, 10), date(2026, 12, 9), HOY) == []
+    assert lc.missing_days(set(), None, HOY) == []
+
+
+def test_la_ventana_es_de_siete_dias():
+    assert lc.missing_days(set(), date(2026, 11, 1), HOY) == [date(2026, 12, n) for n in range(4, 11)]
+
+
+def test_los_dias_sin_foto_van_al_resumen_y_a_la_salida(monkeypatch, tmp_path):
+    out = tmp_path / "o"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(out))
+    monkeypatch.delenv("RESUMEN_PATH", raising=False)
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    lc._write_outputs("x", "tomada", [date(2026, 12, 2)])
+    assert "dias_sin_foto=2026-12-02" in out.read_text(encoding="utf-8")
+    assert "02/12/2026" in lc.missing_days_markdown([date(2026, 12, 2)])
+    assert lc.missing_days_markdown([]) == ""
+
+
+def test_asunto_avisa_dias_sin_foto():
+    assert "ATENCIÓN: 2 día(s) sin foto" in nm.build_subject("success", "principal", "tomada", "2026-12-02,2026-12-05")
+    assert "ATENCIÓN" not in nm.build_subject("success", "principal", "tomada", "")
+
+
+def test_el_mail_recibe_los_dias_sin_foto():
+    principal = (WORKFLOWS / "levantamiento-canales.yml").read_text(encoding="utf-8")
+    assert "DIAS_SIN_FOTO: ${{ steps.foto.outputs.dias_sin_foto }}" in principal

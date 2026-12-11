@@ -3,9 +3,14 @@
 # de que la API esté levantada en una PC ni deployada, y avisa el resultado por mail.
 #
 # Hay dos workflows por seguridad:
-#   - este, el principal, todos los días a las 15:00 UTC;
-#   - levantamiento-canales-respaldo.yml, a las 21:00 UTC, que reusa este mismo archivo con
-#     modo "respaldo": si la foto de hoy ya está, no consulta la API; si falta, la toma.
+#   - este, el principal, todos los días a las 13:17 UTC;
+#   - levantamiento-canales-respaldo.yml, a las 17:47, 20:29 y 22:53 UTC, que reusa este mismo
+#     archivo con modo "respaldo": si la foto de hoy ya está, no consulta la API; si falta, la toma.
+# Los horarios van en minutos que no son en punto (GitHub demora y saltea más los horarios en
+# punto, y el 02/12/2026 salteó las dos corridas del día) y todos antes de la medianoche UTC:
+# la foto lleva la fecha UTC del runner, así que una corrida demorada hasta el día siguiente
+# cuenta para ese día y no para el que le tocaba.
+# Cada corrida revisa además los últimos 7 días y avisa en el mail si alguno quedó sin foto.
 # Y uno semanal, descubrimiento-canales.yml, que reusa este archivo con modo "descubrimiento":
 # busca canales nuevos en las tendencias de YouTube hasta llegar a `objetivo_canales` activos.
 # Los tres comparten el grupo de concurrencia, así nunca trabajan sobre la base al mismo tiempo.
@@ -37,7 +42,7 @@ name: Levantamiento diario de canales
 
 on:
   schedule:
-    - cron: "0 15 * * *"  # 15:00 UTC (12:00 Argentina), igual que DAILY_JOB_HOUR_UTC
+    - cron: "17 13 * * *"  # 13:17 UTC (10:17 Argentina)
   workflow_dispatch: {}
   workflow_call:
     inputs:
@@ -144,7 +149,8 @@ jobs:
           if-no-files-found: error
 
       # El principal y el descubrimiento avisan siempre; el respaldo solo si tuvo que tomar la
-      # foto o si falló.
+      # foto o si falló (los días sin foto los avisa el mail diario del principal, sin repetirlos
+      # en cada respaldo).
       - name: Avisar por mail
         if: always() && (env.MODO != 'respaldo' || job.status != 'success' || steps.foto.outputs.resultado == 'tomada')
         env:
@@ -155,5 +161,6 @@ jobs:
           SMTP_PORT: ${{ secrets.SMTP_PORT }}
           ESTADO: ${{ job.status }}
           FOTO: ${{ steps.foto.outputs.resultado }}
+          DIAS_SIN_FOTO: ${{ steps.foto.outputs.dias_sin_foto }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: python -m scripts.notificar_mail
