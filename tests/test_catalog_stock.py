@@ -158,9 +158,9 @@ async def test_stock_por_pais_siempre_sobre_todos(session):
     assert stock["country_filter"] == "AR"
     # El dado de baja no cuenta; los sin país van al final.
     assert stock["by_country"] == [
-        {"country": "AR", "channel_count": 2},
-        {"country": "MX", "channel_count": 1},
-        {"country": None, "channel_count": 1},
+        {"country": "AR", "channel_count": 2, "estimated_count": 0},
+        {"country": "MX", "channel_count": 1, "estimated_count": 0},
+        {"country": None, "channel_count": 1, "estimated_count": 0},
     ]
 
 

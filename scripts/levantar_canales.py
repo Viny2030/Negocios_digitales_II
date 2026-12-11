@@ -25,8 +25,11 @@ el histórico), pero así el hueco se ve el mismo día.
 `--descubrir-hasta N`: en vez de la foto diaria, busca canales NUEVOS en las tendencias de
 YouTube (todas las categorías × `DISCOVER_REGION_CODES`) y los suma al seguimiento hasta llegar
 a N canales activos. Los que ya están en la base (activos o dados de baja) no cuentan ni se
-reactivan. Si ya hay N o más, no consulta la API. Lo corre el workflow semanal
-`descubrimiento-canales.yml`. Si la búsqueda no suma ningún canal sale con código 1.
+reactivan. Si ya hay N o más, no busca canales. Después estima el país de los activos que no
+lo declaran (`estimate_missing_countries`: el país de tendencias donde más aparecen sus videos;
+no consulta la API si no hay ninguno sin país). Lo corre el workflow semanal
+`descubrimiento-canales.yml`. Si hacía falta sumar canales y la búsqueda no sumó ninguno, sale
+con código 1.
 
 Deja el resumen en Markdown en `RESUMEN_PATH` (si está definido, lo usa el mail) y en
 `GITHUB_STEP_SUMMARY`, y escribe en `GITHUB_OUTPUT` `resultado=tomada|ya_estaba|descubiertos|
@@ -137,14 +140,33 @@ def discovery_markdown(result, active_before: int, target: int) -> str:
 def discovery_complete_markdown(active_channels: int, target: int) -> str:
     return (
         "## Búsqueda semanal de canales\n\n"
-        f"Ya hay {active_channels} canales activos (objetivo: {target}). No se consultó la API.\n"
+        f"Ya hay {active_channels} canales activos (objetivo: {target}). No se buscaron canales nuevos.\n"
     )
+
+
+def estimate_markdown(estimate) -> str:
+    if estimate.candidates == 0:
+        return "\n### País estimado\n\nTodos los canales activos tienen país declarado o estimado.\n"
+    lines = [
+        "",
+        "### País estimado",
+        "",
+        f"De {estimate.candidates} canales activos sin país declarado ni estimado, se estimó el país "
+        f"de {estimate.estimated} (por el país de tendencias donde más aparecen sus videos). "
+        "Los demás no están hoy en tendencias o empatan entre países; se reintenta la semana que viene.",
+    ]
+    if estimate.by_country:
+        lines += ["", "| País | Canales |", "| --- | ---: |"]
+        lines += [f"| {country} | {count} |" for country, count in estimate.by_country.most_common()]
+    return "\n".join(lines) + "\n"
 
 
 SAVE_RESULTS = {"tomada", "descubiertos"}
 
 
-def _write_outputs(summary: str, resultado: str | None, gaps: list[date] | None = None) -> None:
+def _write_outputs(
+    summary: str, resultado: str | None, gaps: list[date] | None = None, guardar: bool = False,
+) -> None:
     summary += missing_days_markdown(gaps or [])
     print(summary)
     for env_name in ("RESUMEN_PATH", "GITHUB_STEP_SUMMARY"):
@@ -156,7 +178,7 @@ def _write_outputs(summary: str, resultado: str | None, gaps: list[date] | None 
     if output and resultado:
         with open(output, "a", encoding="utf-8") as fh:
             fh.write(f"resultado={resultado}\n")
-            if resultado in SAVE_RESULTS:
+            if resultado in SAVE_RESULTS or guardar:
                 fh.write("guardar=true\n")
     if output and gaps:
         with open(output, "a", encoding="utf-8") as fh:
@@ -222,7 +244,11 @@ async def run_discovery(target: int) -> int:
 
     from app.db.session import get_session_ctx, init_db
     from app.models.domain import Platform
-    from app.services.tracked_channels import discover_and_track_channels, list_tracked
+    from app.services.tracked_channels import (
+        discover_and_track_channels,
+        estimate_missing_countries,
+        list_tracked,
+    )
 
     await init_db()
     async with get_session_ctx() as session:
@@ -231,19 +257,26 @@ async def run_discovery(target: int) -> int:
             print("ERROR: la base no tiene canales activos; no se busca sobre una base vacía.", file=sys.stderr)
             return EXIT_EMPTY_DATABASE
         missing = target - active_before
-        if missing <= 0:
-            _write_outputs(discovery_complete_markdown(active_before, target), "completo")
-            return EXIT_OK
-        result = await discover_and_track_channels(
-            session, platform=Platform.YOUTUBE, total_limit=missing, only_new=True,
-        )
+        result = None
+        if missing > 0:
+            result = await discover_and_track_channels(
+                session, platform=Platform.YOUTUBE, total_limit=missing, only_new=True,
+            )
+        estimate = await estimate_missing_countries(session)
 
+    country_md = estimate_markdown(estimate)
+    countries_changed = estimate.estimated > 0
+    if result is None:
+        _write_outputs(discovery_complete_markdown(active_before, target) + country_md, "completo",
+                       guardar=countries_changed)
+        return EXIT_OK
     if result.total_tracked == 0:
-        _write_outputs(discovery_markdown(result, active_before, target), None)
+        _write_outputs(discovery_markdown(result, active_before, target) + country_md, None,
+                       guardar=countries_changed)
         print("ERROR: la búsqueda no sumó ningún canal (¿cuota agotada o sin canales nuevos en tendencias?).",
               file=sys.stderr)
         return EXIT_NO_SNAPSHOTS
-    _write_outputs(discovery_markdown(result, active_before, target), "descubiertos")
+    _write_outputs(discovery_markdown(result, active_before, target) + country_md, "descubiertos")
     return EXIT_OK
 
 

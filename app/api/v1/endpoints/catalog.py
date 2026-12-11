@@ -112,7 +112,7 @@ async def get_catalog_stock(
     days: int = Query(14, ge=1, le=90, description="Días calendario hacia atrás, contando hoy"),
     country: str | None = Query(
         None, pattern=r"^([A-Za-z]{2}|none)$",
-        description="Filtrar por país declarado (ISO alfa-2, p. ej. AR), o 'none' para los que no declaran país",
+        description="Filtrar por país (declarado o, si no declara, estimado; ISO alfa-2, p. ej. AR), o 'none' para los que no tienen ninguno",
     ),
     session: AsyncSession = Depends(get_session),
 ) -> CatalogStockResponse:

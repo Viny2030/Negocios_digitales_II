@@ -82,6 +82,10 @@ class TrackedChannel(Base):
     # `snippet.country` de YouTube. Es opcional en YouTube: None = el canal no declara país. Se
     # actualiza en cada foto (ver `upsert_snapshot_from_channel`), sin cuota extra.
     country: Mapped[str | None] = mapped_column(String(2), nullable=True, index=True)
+    # País ESTIMADO para los canales que no declaran país: el país de las tendencias de YouTube en
+    # el que más videos del canal aparecieron (ver `estimate_missing_countries`). Es una
+    # estimación, no un dato del canal: nunca pisa `country` y el dashboard la marca como tal.
+    country_estimated: Mapped[str | None] = mapped_column(String(2), nullable=True)
 
     snapshots: Mapped[list["ChannelMetricSnapshot"]] = relationship(
         back_populates="tracked_channel", cascade="all, delete-orphan", order_by="ChannelMetricSnapshot.snapshot_date"
