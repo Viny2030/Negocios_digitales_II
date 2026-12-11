@@ -132,7 +132,7 @@ De dónde salen los canales, cómo se guarda un snapshot por día y qué se pued
 flowchart TB
   subgraph DESC["Descubrimiento sin palabra clave · GET /channels/discover y /discover/by-category"]
     D1["YouTubeCollector.discover()<br/>videos.list chart=mostPopular · 1 u por página"]
-    D2["15 categorías × 4 regiones AR, MX, ES, US<br/>× DISCOVER_PAGES_PER_REGION_CATEGORY = 2<br/>como máximo 120 u por corrida"]
+    D2["15 categorías × 8 regiones AR, MX, ES, US, CO, CL, PE, UY<br/>× DISCOVER_PAGES_PER_REGION_CATEGORY = 2<br/>como máximo 240 u por corrida"]
     D3["asyncio.Semaphore(HTTP_MAX_CONCURRENT_REQUESTS = 10)<br/>se corta al primer quotaExceeded y devuelve lo juntado"]
     D4["Deduplicar channelId · channels.list en lotes de 50"]
     D5["Ordenar por sort_by y recortar a limit"]

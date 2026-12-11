@@ -431,6 +431,7 @@ class DiscoverAndTrackResult:
 
 async def discover_and_track_channels(
     session: AsyncSession, platform: Platform, total_limit: int, sort_by: str = "followers",
+    only_new: bool = False,
 ) -> DiscoverAndTrackResult:
     """
     Descubre canales reales de todos los temas/categorías (mismo camino que
@@ -443,6 +444,11 @@ async def discover_and_track_channels(
     estaba trackeado no se duplica (`create_tracked` hace upsert por
     `native_id`).
 
+    `only_new=True` (lo usa la búsqueda semanal de `scripts/levantar_canales.py`):
+    se saltean los canales que ya están en la base, activos o dados de baja, así
+    `total_limit` cuenta solo canales NUEVOS y un canal que se dio de baja a
+    propósito no se reactiva solo.
+
     Lógica compartida entre `POST /api/v1/tracking/discover-and-track`
     (disparo manual, ver `app/api/v1/endpoints/tracking.py`) y el job
     automático de descubrimiento (`app/core/scheduler.py`, activado con
@@ -453,8 +459,15 @@ async def discover_and_track_channels(
     # Sin muestrear engagement acá (serían hasta `total_limit` canales POR
     # categoría): se muestrea más abajo solo para los que efectivamente se
     # eligen para trackear.
+    existing_ids: set[tuple[str, str]] = set()
+    if only_new:
+        rows = await session.execute(select(TrackedChannel.platform, TrackedChannel.native_id))
+        existing_ids = {(str(p), n) for p, n in rows.all()}
     by_platform = await discover_by_category_unified(
-        platforms=[platform], limit_per_category=total_limit, sort_by=sort_by, with_engagement=False,
+        # Con `only_new` se piden de más: los ya existentes se descartan después
+        # y no deben comerse el cupo de cada categoría.
+        platforms=[platform], limit_per_category=total_limit + len(existing_ids), sort_by=sort_by,
+        with_engagement=False,
     )
 
     # Aplanamos a una lista de "carriles" (uno por categoría/tema de cada
@@ -491,6 +504,9 @@ async def discover_and_track_channels(
             if channel.universal_id in seen_ids:
                 continue
             seen_ids.add(channel.universal_id)
+            platform_value = lane["platform"].value if hasattr(lane["platform"], "value") else str(lane["platform"])
+            if (platform_value, channel.native_id) in existing_ids:
+                continue
             selected.append((lane, channel))
 
     # 2) Muestrear el engagement (videos recientes) solo de los elegidos.

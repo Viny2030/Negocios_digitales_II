@@ -101,5 +101,5 @@ def test_el_workflow_no_usa_mock_ni_sube_la_base_sin_cifrar():
     assert "--symmetric --cipher-algo AES256" in principal
     assert "path: channel_analytics.db.gpg" in principal
     assert "path: channel_analytics.db\n" not in principal
-    # La base solo se reemplaza si la foto se tomó de verdad.
-    assert principal.count("steps.foto.outputs.resultado == 'tomada'") >= 2
+    # La base solo se reemplaza si cambió de verdad (foto tomada o canales nuevos).
+    assert principal.count("steps.foto.outputs.guardar == 'true'") >= 2

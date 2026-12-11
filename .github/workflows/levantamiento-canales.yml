@@ -6,7 +6,9 @@
 #   - este, el principal, todos los días a las 15:00 UTC;
 #   - levantamiento-canales-respaldo.yml, a las 21:00 UTC, que reusa este mismo archivo con
 #     modo "respaldo": si la foto de hoy ya está, no consulta la API; si falta, la toma.
-# Los dos comparten el grupo de concurrencia, así nunca trabajan sobre la base al mismo tiempo.
+# Y uno semanal, descubrimiento-canales.yml, que reusa este archivo con modo "descubrimiento":
+# busca canales nuevos en las tendencias de YouTube hasta llegar a `objetivo_canales` activos.
+# Los tres comparten el grupo de concurrencia, así nunca trabajan sobre la base al mismo tiempo.
 #
 # Dónde vive la base:
 #   - Hasta tener el Postgres de Railway (febrero 2027): el SQLite viaja entre corridas como
@@ -40,9 +42,13 @@ on:
   workflow_call:
     inputs:
       modo:
-        description: "principal (siempre toma la foto) | respaldo (solo si falta)"
+        description: "principal (siempre toma la foto) | respaldo (solo si falta) | descubrimiento (canales nuevos)"
         type: string
         default: principal
+      objetivo_canales:
+        description: "Solo en modo descubrimiento: cantidad de canales activos a alcanzar"
+        type: number
+        default: 2000
 
 permissions:
   contents: read
@@ -99,22 +105,29 @@ jobs:
             --decrypt --output channel_analytics.db channel_analytics.db.gpg <<< "$DB_PASSPHRASE"
           rm channel_analytics.db.gpg
 
-      - name: Tomar la foto del día
+      - name: Tomar la foto del día (o buscar canales nuevos)
         id: foto
         env:
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
           USE_MOCK_DATA_IF_NO_CREDENTIALS: "false"
           ENABLE_SCHEDULER: "false"
           DATABASE_URL: ${{ secrets.DATABASE_URL || 'sqlite+aiosqlite:///./channel_analytics.db' }}
+          # Solo lo usa el modo descubrimiento: 4 páginas de 50 = el tope de ~200 videos que
+          # YouTube devuelve en tendencias por país y categoría.
+          DISCOVER_PAGES_PER_REGION_CATEGORY: "4"
+          OBJETIVO_CANALES: ${{ inputs.objetivo_canales || 2000 }}
         run: |
           if [ "$MODO" = "respaldo" ]; then
             python -m scripts.levantar_canales --solo-si-falta
+          elif [ "$MODO" = "descubrimiento" ]; then
+            python -m scripts.levantar_canales --descubrir-hasta "$OBJETIVO_CANALES"
           else
             python -m scripts.levantar_canales
           fi
 
+      # Se sube una base nueva solo si cambió de verdad: foto tomada o canales nuevos.
       - name: Verificar y cifrar la base
-        if: env.USE_POSTGRES != 'true' && steps.foto.outputs.resultado == 'tomada'
+        if: env.USE_POSTGRES != 'true' && steps.foto.outputs.guardar == 'true'
         run: |
           set -euo pipefail
           python -c "import sqlite3, sys; r = sqlite3.connect('channel_analytics.db').execute('PRAGMA integrity_check').fetchone()[0]; print('integrity_check:', r); sys.exit(r != 'ok')"
@@ -122,7 +135,7 @@ jobs:
             --symmetric --cipher-algo AES256 --output channel_analytics.db.gpg channel_analytics.db <<< "$DB_PASSPHRASE"
 
       - name: Guardar la base para la próxima corrida
-        if: env.USE_POSTGRES != 'true' && steps.foto.outputs.resultado == 'tomada'
+        if: env.USE_POSTGRES != 'true' && steps.foto.outputs.guardar == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: ${{ env.ARTIFACT_NAME }}
@@ -130,7 +143,8 @@ jobs:
           retention-days: 90
           if-no-files-found: error
 
-      # El principal avisa siempre; el respaldo solo si tuvo que tomar la foto o si falló.
+      # El principal y el descubrimiento avisan siempre; el respaldo solo si tuvo que tomar la
+      # foto o si falló.
       - name: Avisar por mail
         if: always() && (env.MODO != 'respaldo' || job.status != 'success' || steps.foto.outputs.resultado == 'tomada')
         env:

@@ -8,8 +8,8 @@ Variables de entorno:
   SMTP_USERNAME, SMTP_PASSWORD, MAIL_TO   cuenta que envía, su contraseña de aplicación y destino
   SMTP_HOST (default smtp.gmail.com), SMTP_PORT (default 465, SSL)
   ESTADO   resultado del job: success | failure | cancelled
-  MODO     principal | respaldo
-  FOTO     tomada | ya_estaba | vacío (no se llegó a tomar)
+  MODO     principal | respaldo | descubrimiento
+  FOTO     tomada | ya_estaba | descubiertos | completo | vacío (no se llegó a tomar)
   RUN_URL  link a la corrida en GitHub
   RESUMEN_PATH  archivo Markdown con el detalle (opcional)
 
@@ -27,8 +27,17 @@ PREFIX = "[Channel Analytics]"
 
 
 def build_subject(estado: str, modo: str, foto: str) -> str:
-    quien = "Levantamiento de respaldo" if modo == "respaldo" else "Levantamiento diario"
-    if estado == "success" and foto == "ya_estaba":
+    if modo == "descubrimiento":
+        quien = "Búsqueda semanal de canales"
+    elif modo == "respaldo":
+        quien = "Levantamiento de respaldo"
+    else:
+        quien = "Levantamiento diario"
+    if estado == "success" and foto == "descubiertos":
+        resultado = "OK, canales nuevos agregados"
+    elif estado == "success" and foto == "completo":
+        resultado = "ya se llegó al objetivo de canales"
+    elif estado == "success" and foto == "ya_estaba":
         resultado = "la foto de hoy ya estaba tomada"
     elif estado == "success":
         resultado = "OK, foto del día tomada"
@@ -39,9 +48,15 @@ def build_subject(estado: str, modo: str, foto: str) -> str:
     return f"{PREFIX} {quien}: {resultado}"
 
 
-def build_body(estado: str, run_url: str, resumen: str) -> str:
+def build_body(estado: str, run_url: str, resumen: str, modo: str = "principal") -> str:
     parts = []
-    if estado != "success":
+    if estado != "success" and modo == "descubrimiento":
+        parts.append(
+            "La búsqueda de canales no terminó bien. La base anterior sigue intacta y la foto diaria "
+            "no se ve afectada; se reintenta el domingo que viene o a mano "
+            "(Actions > Búsqueda semanal de canales > Run workflow)."
+        )
+    elif estado != "success":
         parts.append(
             "La corrida no terminó bien. Si fue la principal, el respaldo de las 21:00 UTC lo "
             "reintenta; si fue el respaldo, hoy queda sin foto salvo que se corra a mano "
@@ -69,7 +84,9 @@ def main() -> int:
     message["Subject"] = build_subject(estado, os.environ.get("MODO", "principal"), os.environ.get("FOTO", ""))
     message["From"] = user
     message["To"] = to
-    message.set_content(build_body(estado, os.environ.get("RUN_URL", ""), resumen))
+    message.set_content(build_body(
+        estado, os.environ.get("RUN_URL", ""), resumen, os.environ.get("MODO", "principal"),
+    ))
 
     host = os.environ.get("SMTP_HOST") or "smtp.gmail.com"
     port = int(os.environ.get("SMTP_PORT") or 465)

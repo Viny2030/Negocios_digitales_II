@@ -14,7 +14,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 def _default_discover_regions() -> list[str]:
-    return ["AR", "MX", "ES", "US"]
+    return ["AR", "MX", "ES", "US", "CO", "CL", "PE", "UY"]
 
 
 # Default de desarrollo de JWT_SECRET_KEY — separado en una constante (en vez
