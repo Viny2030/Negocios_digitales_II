@@ -117,3 +117,40 @@ async def test_run_daily_snapshot_excludes_deactivated_channels(isolated_db):
     result = await run_daily_snapshot()
     assert result.channels_evaluated == 0
     assert result.snapshots_created == 0
+
+
+@pytest.mark.asyncio
+async def test_latest_snapshots_by_channel_trae_la_mas_reciente_de_cada_uno(isolated_db):
+    """El listado del dashboard trae las últimas fotos en lote: tiene que coincidir con
+    `latest_snapshot` canal por canal, también con más canales que un lote."""
+    from datetime import date, timedelta
+
+    from app.db.models import ChannelMetricSnapshot
+    from app.services import tracked_channels as tc_module
+    from app.services.tracked_channels import latest_snapshot, latest_snapshots_by_channel
+
+    factory = isolated_db
+    async with factory() as session:
+        ids = []
+        for i in range(7):
+            tracked = await create_tracked(session, Platform.YOUTUBE, f"UC_mock_lote{i}", None, None, None, None)
+            ids.append(tracked.id)
+            for back in range(i % 3 + 1):  # 1 a 3 fotos por canal, la más nueva hace 0 días
+                session.add(ChannelMetricSnapshot(
+                    tracked_channel_id=tracked.id, snapshot_date=date.today() - timedelta(days=back),
+                    followers=100 * i + back,
+                ))
+        sin_fotos = await create_tracked(session, Platform.YOUTUBE, "UC_mock_vacio", None, None, None, None)
+        await session.commit()
+
+        original = tc_module._IN_CHUNK
+        tc_module._IN_CHUNK = 3  # fuerza varios lotes
+        try:
+            batch = await latest_snapshots_by_channel(session, ids + [sin_fotos.id])
+        finally:
+            tc_module._IN_CHUNK = original
+
+        assert sin_fotos.id not in batch
+        for tid in ids:
+            single = await latest_snapshot(session, tid)
+            assert batch[tid].id == single.id and batch[tid].snapshot_date == date.today()

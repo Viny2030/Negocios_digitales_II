@@ -117,6 +117,37 @@ async def latest_snapshot(session: AsyncSession, tracked_id: int) -> ChannelMetr
     return result.scalar_one_or_none()
 
 
+# SQLite admite hasta ~32k parámetros por consulta; con lotes de 500 sobra en cualquier motor.
+_IN_CHUNK = 500
+
+
+async def latest_snapshots_by_channel(
+    session: AsyncSession, tracked_ids: list[int],
+) -> dict[int, ChannelMetricSnapshot]:
+    """La foto más reciente de cada canal, en pocas consultas (una por lote de `_IN_CHUNK` ids)
+    en vez de una por canal: es lo que usa el listado de canales del dashboard."""
+    found: dict[int, ChannelMetricSnapshot] = {}
+    for i in range(0, len(tracked_ids), _IN_CHUNK):
+        chunk = tracked_ids[i:i + _IN_CHUNK]
+        newest = (
+            select(
+                ChannelMetricSnapshot.tracked_channel_id.label("tid"),
+                func.max(ChannelMetricSnapshot.snapshot_date).label("newest"),
+            )
+            .where(ChannelMetricSnapshot.tracked_channel_id.in_(chunk))
+            .group_by(ChannelMetricSnapshot.tracked_channel_id)
+            .subquery()
+        )
+        stmt = select(ChannelMetricSnapshot).join(
+            newest,
+            (ChannelMetricSnapshot.tracked_channel_id == newest.c.tid)
+            & (ChannelMetricSnapshot.snapshot_date == newest.c.newest),
+        )
+        for snap in (await session.execute(stmt)).scalars():
+            found[snap.tracked_channel_id] = snap
+    return found
+
+
 async def snapshot_history(session: AsyncSession, tracked_id: int, days: int = 30) -> list[ChannelMetricSnapshot]:
     since = date.today() - timedelta(days=days)
     stmt = (

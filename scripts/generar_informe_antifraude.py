@@ -68,7 +68,6 @@ URL_SOCIALBLADE = "https://socialblade.com/blog/dont-freak-drops-subs-views/"
 URL_RIVALIQ = "https://help.rivaliq.com/en/articles/9788197-why-youtube-subscriber-counts-are-rounded"
 URL_SOCIAVAULT = "https://sociavault.com/blog/good-engagement-rate-youtube"
 URL_METRICOOL = "https://metricool.com/youtube-trends/"
-URL_DASHSOCIAL = "https://www.dashsocial.com/social-media-benchmarks/youtube"
 URL_VIDIQ = "https://vidiq.com/research/youtube-subscriber-benchmarks-2026/"
 URL_YTSPAM = "https://www.github.com/darmiel/yt-spam"
 
@@ -248,7 +247,7 @@ ES_SECTIONS = {
             "[Social Blade: por qué bajan suscriptores y vistas](" + URL_SOCIALBLADE + ")",
             "[Rival IQ: redondeo de suscriptores](" + URL_RIVALIQ + ")",
             "Benchmarks de engagement, que se contradicen entre sí: [Sociavault](" + URL_SOCIAVAULT + "), "
-            "[Metricool](" + URL_METRICOOL + "), [Dash Social](" + URL_DASHSOCIAL + "), [vidIQ 2026](" + URL_VIDIQ + ")",
+            "[Metricool](" + URL_METRICOOL + "), [vidIQ 2026](" + URL_VIDIQ + ")",
             "[yt-spam: heurísticas de código abierto](" + URL_YTSPAM + ")",
         ]),
     ]),
@@ -426,7 +425,7 @@ EN_SECTIONS = {
             "[Social Blade: why subscribers and views drop](" + URL_SOCIALBLADE + ")",
             "[Rival IQ: subscriber rounding](" + URL_RIVALIQ + ")",
             "Engagement benchmarks, which contradict each other: [Sociavault](" + URL_SOCIAVAULT + "), "
-            "[Metricool](" + URL_METRICOOL + "), [Dash Social](" + URL_DASHSOCIAL + "), [vidIQ 2026](" + URL_VIDIQ + ")",
+            "[Metricool](" + URL_METRICOOL + "), [vidIQ 2026](" + URL_VIDIQ + ")",
             "[yt-spam: open-source heuristics](" + URL_YTSPAM + ")",
         ]),
     ]),
