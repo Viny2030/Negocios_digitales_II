@@ -135,7 +135,7 @@ def test_workflow_semanal_reusa_el_principal():
     assert "uses: ./.github/workflows/levantamiento-canales.yml" in semanal
     assert "modo: descubrimiento" in semanal
     assert 'cron: "17 11 * * 0"' in semanal
-    assert "objetivo_canales: ${{ inputs.objetivo_canales || 2000 }}" in semanal
+    assert "objetivo_canales: ${{ format('{0}', inputs.objetivo_canales || 2000) }}" in semanal
     assert '--descubrir-hasta "$OBJETIVO_CANALES"' in principal
 
 
