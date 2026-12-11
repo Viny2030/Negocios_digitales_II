@@ -47,8 +47,8 @@ on:
         default: principal
       objetivo_canales:
         description: "Solo en modo descubrimiento: cantidad de canales activos a alcanzar"
-        type: number
-        default: 2000
+        type: string
+        default: "2000"
 
 permissions:
   contents: read

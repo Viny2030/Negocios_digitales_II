@@ -32,5 +32,6 @@ jobs:
     uses: ./.github/workflows/levantamiento-canales.yml
     with:
       modo: descubrimiento
-      objetivo_canales: ${{ inputs.objetivo_canales || 2000 }}
+      # Como texto: el número de workflow_dispatch no siempre llega como number al reusable.
+      objetivo_canales: ${{ format('{0}', inputs.objetivo_canales || 2000) }}
     secrets: inherit
