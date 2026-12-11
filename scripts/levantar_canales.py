@@ -17,8 +17,15 @@ workflow no reemplaza la base anterior por una que no suma nada.
 `--solo-si-falta`: si hoy ya tienen foto al menos el 98% de los canales activos, no consulta la
 API (no gasta cuota) y lo informa. Es lo que hace el workflow de respaldo.
 
+`--descubrir-hasta N`: en vez de la foto diaria, busca canales NUEVOS en las tendencias de
+YouTube (todas las categorías × `DISCOVER_REGION_CODES`) y los suma al seguimiento hasta llegar
+a N canales activos. Los que ya están en la base (activos o dados de baja) no cuentan ni se
+reactivan. Si ya hay N o más, no consulta la API. Lo corre el workflow semanal
+`descubrimiento-canales.yml`. Si la búsqueda no suma ningún canal sale con código 1.
+
 Deja el resumen en Markdown en `RESUMEN_PATH` (si está definido, lo usa el mail) y en
-`GITHUB_STEP_SUMMARY`, y escribe `resultado=tomada|ya_estaba` en `GITHUB_OUTPUT`.
+`GITHUB_STEP_SUMMARY`, y escribe en `GITHUB_OUTPUT` `resultado=tomada|ya_estaba|descubiertos|
+completo` y `guardar=true` cuando la base cambió y hay que subirla.
 
 Lee la base de `DATABASE_URL` como el resto de la app: el SQLite local por default, o el
 Postgres de Railway cuando esa variable apunta ahí.
@@ -79,6 +86,36 @@ def already_done_markdown(snapshots_today: int, active_channels: int, today: dat
     )
 
 
+def discovery_markdown(result, active_before: int, target: int) -> str:
+    lines = [
+        "## Búsqueda semanal de canales",
+        "",
+        "| Activos antes | Canales nuevos | Activos ahora | Objetivo | Errores |",
+        "| ---: | ---: | ---: | ---: | ---: |",
+        f"| {active_before} | {result.total_tracked} | {active_before + result.total_tracked} "
+        f"| {target} | {len(result.errors)} |",
+    ]
+    by_category = [c for c in result.by_category if c.channels_tracked]
+    if by_category:
+        lines += ["", "| Categoría | Encontrados | Nuevos |", "| --- | ---: | ---: |"]
+        lines += [f"| {c.label} | {c.channels_found} | {c.channels_tracked} |" for c in by_category]
+    if result.errors:
+        lines += ["", "### Errores", ""] + [f"- {error}" for error in result.errors[:50]]
+        if len(result.errors) > 50:
+            lines.append(f"- … y {len(result.errors) - 50} más")
+    return "\n".join(lines) + "\n"
+
+
+def discovery_complete_markdown(active_channels: int, target: int) -> str:
+    return (
+        "## Búsqueda semanal de canales\n\n"
+        f"Ya hay {active_channels} canales activos (objetivo: {target}). No se consultó la API.\n"
+    )
+
+
+SAVE_RESULTS = {"tomada", "descubiertos"}
+
+
 def _write_outputs(summary: str, resultado: str | None) -> None:
     print(summary)
     for env_name in ("RESUMEN_PATH", "GITHUB_STEP_SUMMARY"):
@@ -90,6 +127,8 @@ def _write_outputs(summary: str, resultado: str | None) -> None:
     if output and resultado:
         with open(output, "a", encoding="utf-8") as fh:
             fh.write(f"resultado={resultado}\n")
+            if resultado in SAVE_RESULTS:
+                fh.write("guardar=true\n")
 
 
 async def run(only_if_missing: bool = False) -> int:
@@ -135,13 +174,57 @@ async def run(only_if_missing: bool = False) -> int:
     return EXIT_OK
 
 
+async def run_discovery(target: int) -> int:
+    settings = get_settings()
+    problems = config_problems(settings)
+    if problems:
+        for problem in problems:
+            print(f"ERROR: {problem}", file=sys.stderr)
+        return EXIT_UNSAFE_CONFIG
+
+    from app.db.session import get_session_ctx, init_db
+    from app.models.domain import Platform
+    from app.services.tracked_channels import discover_and_track_channels, list_tracked
+
+    await init_db()
+    async with get_session_ctx() as session:
+        active_before = len(await list_tracked(session, active_only=True))
+        if active_before == 0:
+            print("ERROR: la base no tiene canales activos; no se busca sobre una base vacía.", file=sys.stderr)
+            return EXIT_EMPTY_DATABASE
+        missing = target - active_before
+        if missing <= 0:
+            _write_outputs(discovery_complete_markdown(active_before, target), "completo")
+            return EXIT_OK
+        result = await discover_and_track_channels(
+            session, platform=Platform.YOUTUBE, total_limit=missing, only_new=True,
+        )
+
+    if result.total_tracked == 0:
+        _write_outputs(discovery_markdown(result, active_before, target), None)
+        print("ERROR: la búsqueda no sumó ningún canal (¿cuota agotada o sin canales nuevos en tendencias?).",
+              file=sys.stderr)
+        return EXIT_NO_SNAPSHOTS
+    _write_outputs(discovery_markdown(result, active_before, target), "descubiertos")
+    return EXIT_OK
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Foto diaria de los canales en seguimiento.")
-    parser.add_argument(
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument(
         "--solo-si-falta", action="store_true",
         help="No consultar la API si la foto de hoy ya está tomada (workflow de respaldo).",
     )
+    group.add_argument(
+        "--descubrir-hasta", type=int, metavar="N",
+        help="Buscar canales nuevos en tendencias hasta tener N activos (workflow semanal).",
+    )
     args = parser.parse_args()
+    if args.descubrir_hasta is not None:
+        if args.descubrir_hasta < 1:
+            parser.error("--descubrir-hasta tiene que ser mayor que 0")
+        sys.exit(asyncio.run(run_discovery(args.descubrir_hasta)))
     sys.exit(asyncio.run(run(only_if_missing=args.solo_si_falta)))
 
 

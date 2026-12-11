@@ -132,7 +132,7 @@ Where channels come from, how one snapshot per day is stored and what can be rea
 flowchart TB
   subgraph DESC["Keyword-free discovery · GET /channels/discover and /discover/by-category"]
     D1["YouTubeCollector.discover()<br/>videos.list chart=mostPopular · 1 u per page"]
-    D2["15 categories × 4 regions AR, MX, ES, US<br/>× DISCOVER_PAGES_PER_REGION_CATEGORY = 2<br/>at most 120 u per run"]
+    D2["15 categories × 8 regions AR, MX, ES, US, CO, CL, PE, UY<br/>× DISCOVER_PAGES_PER_REGION_CATEGORY = 2<br/>at most 240 u per run"]
     D3["asyncio.Semaphore(HTTP_MAX_CONCURRENT_REQUESTS = 10)<br/>stops at the first quotaExceeded and returns what it has"]
     D4["Deduplicate channelId · channels.list in batches of 50"]
     D5["Sort by sort_by and cut to limit"]

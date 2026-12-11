@@ -90,7 +90,7 @@ entretenimiento, noticias y política, deportes, ciencia y tecnología,
 educación, comedia, estilo de vida, cine y animación, autos y vehículos,
 mascotas y animales, viajes y eventos, blogs, ONGs y activismo) con cada
 región de `DISCOVER_REGION_CODES` (default: Argentina, México, España,
-Estados Unidos), paginando un par de veces cada combinación para juntar más
+Estados Unidos, Colombia, Chile, Perú y Uruguay), paginando un par de veces cada combinación para juntar más
 candidatos de los que entran en una sola página de 50. Desde cualquiera de
 las dos tablas, "+ Seguir" agrega ese canal al seguimiento semanal sin tener
 que darlo de alta a mano.
@@ -339,7 +339,14 @@ periódico (semanal por default):
    (12:00 Argentina) y `levantamiento-canales-respaldo.yml` vuelve a mirar a
    las 21:00 UTC por si el principal falló; la base viaja entre corridas
    como artifact cifrado y se baja a la PC con `scripts/descargar_base.ps1`.
-   Por eso, al levantar la API en local para ver el dashboard, usá
+   Los canales nuevos también los suma GitHub Actions:
+   `descubrimiento-canales.yml` corre los domingos a las 11:17 UTC
+   (`levantar_canales.py --descubrir-hasta 2000`), busca en las tendencias de
+   YouTube de las 15 categorías × `DISCOVER_REGION_CODES` (4 páginas por
+   combinación) y agrega canales que no estén en la base hasta llegar a 2000
+   activos; los dados de baja no se reactivan. El objetivo se cambia en ese
+   workflow o al correrlo a mano (Actions > Run workflow).
+   Como todo esto ya lo hace GitHub Actions, al levantar la API en local para ver el dashboard, usá
    `ENABLE_SCHEDULER=false` en `.env`: con el scheduler prendido la PC toma
    una segunda foto que gasta cuota de YouTube y escribe en una base local
    que el próximo `descargar_base.ps1` pisa. No hace falta ninguna tarea
@@ -507,7 +514,7 @@ el filesystem del contenedor.
   mock salvo que configures credenciales con el producto correcto
   habilitado.
 - **`/channels/discover*`**: cada combinación categoría+región+página de
-  `videos.list` cuesta 1 unidad — con los defaults (15 categorías × 4
+  `videos.list` cuesta 1 unidad — con los defaults (15 categorías × 8
   regiones × hasta 2 páginas) una corrida completa consume unos pocos
   cientos de unidades, lejos de las 10.000/día. `DISCOVER_REGION_CODES` y
   `DISCOVER_PAGES_PER_REGION_CATEGORY` (en `.env`) controlan cuánta
