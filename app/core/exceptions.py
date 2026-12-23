@@ -164,6 +164,16 @@ class UserNotFoundError(ChannelAnalyticsError):
         super().__init__(f"No existe ningún usuario con el email '{email}'", status_code=status.HTTP_404_NOT_FOUND)
 
 
+class RegistrationClosedError(ChannelAnalyticsError):
+    """`OPEN_REGISTRATION=false` y el pedido no trae un `X-Admin-Token` válido."""
+
+    def __init__(self):
+        super().__init__(
+            "El registro está cerrado: las cuentas las crea el administrador, con su token",
+            status_code=status.HTTP_403_FORBIDDEN,
+        )
+
+
 class InvalidCredentialsError(ChannelAnalyticsError):
     """Email no registrado o contraseña incorrecta en POST /auth/login."""
 

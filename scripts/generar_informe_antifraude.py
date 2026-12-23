@@ -204,7 +204,7 @@ ES_SECTIONS = {
     ]),
     "prioridades": ("6. Orden recomendado", [
         ("ol", [
-            "Cumplimiento: pedir la aceptación de métricas derivadas, sumar el aviso en el dashboard y definir qué se "
+            "Cumplimiento: pedir el ingreso al programa de investigadores de YouTube, sumar el aviso en el dashboard y definir qué se "
             "borra a los 30 días mientras no llegue.",
             "Detectar vistas que bajan y guardar me gusta, comentarios y vistas por video en cada foto. Sin cuota extra.",
             "Agregar `snippet,contentDetails` al `videos.list` actual: Shorts frente a video largo, PFI y edad del video.",
@@ -382,7 +382,7 @@ EN_SECTIONS = {
     ]),
     "prioridades": ("6. Recommended order", [
         ("ol", [
-            "Compliance: request derived-metrics approval, add the dashboard notice and define what gets deleted after "
+            "Compliance: apply to the YouTube Researcher Program, add the dashboard notice and define what gets deleted after "
             "30 days until it arrives.",
             "Detect falling views and store likes, comments and per-video views in each snapshot. No extra quota.",
             "Add `snippet,contentDetails` to the current `videos.list`: Shorts versus long video, PFI and video age.",

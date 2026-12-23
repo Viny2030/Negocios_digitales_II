@@ -31,6 +31,7 @@ from app.core.config import get_settings
 from app.core.exceptions import (
     NotAuthenticatedError,
     PremiumRequiredError,
+    RegistrationClosedError,
     SubscriptionRequiredError,
     UnauthorizedError,
 )
@@ -50,6 +51,16 @@ async def verify_admin_token(x_admin_token: str | None = Header(default=None)) -
     # inferir el token carácter por carácter midiendo tiempos de respuesta).
     if x_admin_token is None or not secrets.compare_digest(x_admin_token, settings.ADMIN_TOKEN):
         raise UnauthorizedError()
+
+
+async def verify_registration_allowed(x_admin_token: str | None = Header(default=None)) -> None:
+    """Con el registro cerrado, solo crea cuentas quien tiene el `ADMIN_TOKEN`. Sin token configurado, nadie."""
+    if settings.OPEN_REGISTRATION:
+        return
+    if not settings.ADMIN_TOKEN or not secrets.compare_digest(
+        (x_admin_token or "").encode(), settings.ADMIN_TOKEN.encode(),
+    ):
+        raise RegistrationClosedError()
 
 
 async def get_current_user(
@@ -90,6 +101,14 @@ async def get_current_user_optional(
         return await get_current_user(authorization, session)
     except NotAuthenticatedError:
         return None
+
+
+async def require_login(
+    authorization: str | None = Header(default=None), session: AsyncSession = Depends(get_session),
+) -> None:
+    """Sesión iniciada, con cualquier plan, si `REQUIRE_LOGIN` está activo. No gasta créditos."""
+    if settings.REQUIRE_LOGIN:
+        await get_current_user(authorization, session)
 
 
 async def require_full_access(

@@ -702,6 +702,7 @@
           <strong>Crear cuenta (plan "free")</strong>
           <input type="email" id="register-email" placeholder="Email" required />
           <input type="password" id="register-password" placeholder="Contraseña (mín. 8 caracteres)" minlength="8" required />
+          <input type="password" id="register-admin-token" placeholder="Token de administración (si el registro está cerrado)" autocomplete="off" />
           <button type="submit" class="primary accent-violet">Crear cuenta</button>
           <div id="register-status" class="job-result"></div>
         </form>
@@ -2418,19 +2419,21 @@
       document.getElementById("login-form").reset();
       renderAccountUI();
       loadTrackedChannels();
+      loadCatalogSummary();
     } catch (e) {
       statusEl.style.color = "var(--status-critical)";
       statusEl.textContent = "No se pudo iniciar sesión: " + e.message;
     }
   }
 
-  async function doRegister(email, password) {
+  async function doRegister(email, password, adminToken) {
     const statusEl = document.getElementById("register-status");
     statusEl.style.color = "var(--text-muted)";
     statusEl.textContent = "Creando cuenta…";
     try {
       const data = await fetchJSON(`${API}/auth/register`, {
-        method: "POST", headers: { "Content-Type": "application/json" },
+        method: "POST",
+        headers: Object.assign({ "Content-Type": "application/json" }, adminToken ? { "X-Admin-Token": adminToken } : {}),
         body: JSON.stringify({ email, password }),
       });
       setToken(data.access_token);
@@ -2439,6 +2442,7 @@
       document.getElementById("register-form").reset();
       renderAccountUI();
       loadTrackedChannels();
+      loadCatalogSummary();
     } catch (e) {
       statusEl.style.color = "var(--status-critical)";
       statusEl.textContent = "No se pudo crear la cuenta: " + e.message;
@@ -2485,7 +2489,8 @@
     });
     document.getElementById("register-form").addEventListener("submit", (e) => {
       e.preventDefault();
-      doRegister(document.getElementById("register-email").value.trim(), document.getElementById("register-password").value);
+      doRegister(document.getElementById("register-email").value.trim(), document.getElementById("register-password").value,
+        document.getElementById("register-admin-token").value.trim());
     });
     document.getElementById("logout-btn").addEventListener("click", doLogout);
 

@@ -53,6 +53,7 @@ def test_cors_se_lee_de_la_variable_de_entorno(monkeypatch, valor, esperado):
 @pytest.mark.parametrize(("entorno", "esperado"), [("production", True), ("development", False)])
 def test_login_obligatorio_solo_en_produccion_por_defecto(entorno, esperado):
     assert Settings(APP_ENV=entorno).REQUIRE_LOGIN is esperado
+    assert Settings(APP_ENV=entorno).OPEN_REGISTRATION is not esperado
     assert Settings(APP_ENV=entorno, REQUIRE_LOGIN=not esperado).REQUIRE_LOGIN is not esperado
 
 
