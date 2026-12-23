@@ -132,7 +132,7 @@ ruff check .
 `.github/workflows/ci.yml` corre `ruff check .` y `pytest -q` en cada push y
 Pull Request contra `main` (todo en modo mock, sin tocar credenciales ni
 APIs reales) — así un bug que rompe un test o el lint no puede llegar a
-`main` sin que se note. Es independiente de `.github/workflows/daily-job.yml`
+`main` sin que se note. Es independiente de `.github/workflows/levantamiento-canales.yml`
 (que dispara el worker diario contra un deploy real y queda deshabilitado
 hasta que exista una URL pública, ver "Deploy en Railway").
 
@@ -332,9 +332,8 @@ periódico (semanal por default):
      a tener en cuenta" más abajo) — por eso viene apagado por default en un
      clon nuevo del repo.
 
-   Ambos se pueden desactivar del todo con `ENABLE_SCHEDULER=false` y
-   disparar a mano (cron externo, GitHub Actions, etc.) contra
-   `POST /tracking/run-daily-job` / `POST /tracking/discover-and-track`.
+   Los dos vienen apagados (`ENABLE_SCHEDULER=false`), porque la foto la toma
+   GitHub Actions. Prenderlo solo si no se usa Actions.
 
    **Hoy la foto diaria la toma GitHub Actions, no la PC ni el scheduler
    interno.** `.github/workflows/levantamiento-canales.yml` corre
@@ -351,15 +350,13 @@ periódico (semanal por default):
    combinación) y agrega canales que no estén en la base hasta llegar a 2000
    activos; los dados de baja no se reactivan. El objetivo se cambia en ese
    workflow o al correrlo a mano (Actions > Run workflow).
-   Como todo esto ya lo hace GitHub Actions, al levantar la API en local para ver el dashboard, usá
-   `ENABLE_SCHEDULER=false` en `.env`: con el scheduler prendido la PC toma
-   una segunda foto que gasta cuota de YouTube y escribe en una base local
+   Como todo esto ya lo hace GitHub Actions, dejá `ENABLE_SCHEDULER=false`,
+   también en Railway: con el scheduler prendido se toma una segunda foto que
+   gasta el doble de cuota y, en la PC, escribe en una base local
    que el próximo `descargar_base.ps1` pisa. No hace falta ninguna tarea
    programada de Windows (las de "rutina diaria" y "servidor" se retiraron).
-   `.github/workflows/daily-job.yml` queda deshabilitado hasta que haya un
-   deploy público: llama a `POST /tracking/run-daily-job` por HTTP y
-   necesita el secret `APP_BASE_URL` con la URL pública del deploy (y,
-   opcionalmente, `ADMIN_TOKEN`).
+   Al desplegar en Railway sigue igual: con el secret `DATABASE_URL` los
+   workflows escriben en ese Postgres (ver `docs/deploy_railway.md`).
 
 Por default usa SQLite (`DATABASE_URL`, un único archivo `channel_analytics.db`
 en la raíz del proyecto, cero infraestructura extra). Para escalar a
@@ -484,28 +481,12 @@ ni buildpacks).
      YouTube) en vez de devolver o guardar canales inventados;
    - `/auth/login` y `/auth/register` tienen un límite de intentos por IP
      (`AUTH_RATE_LIMIT_PER_MINUTE`, 10 por default).
-4. **Healthcheck**: ya viene configurado en `railway.toml`
-   (`healthcheckPath = "/"`, el mismo endpoint de `GET /` que ya expone
-   `app/main.py`). No hace falta tocar nada.
-5. **Réplicas**: dejar el servicio en **1 sola instancia**
-   (`railway.toml` ya fija `numReplicas = 1`). El worker semanal corre con
-   `APScheduler` *dentro* del proceso de FastAPI (`app/core/scheduler.py`);
-   con más de una réplica, cada una dispararía su propia corrida del job al
-   mismo horario y duplicaría snapshots/llamadas a las APIs externas.
-6. **(Opcional) Sleep del plan**: si el proyecto corre en un plan con
-   "sleep" por inactividad habilitado, desactivalo para ese servicio — si
-   no, el contenedor puede estar dormido justo cuando el scheduler interno
-   tendría que disparar el snapshot semanal.
-7. **(Opcional) Respaldo del cron vía GitHub Actions**: el repo ya trae
-   `.github/workflows/daily-job.yml`, pensado exactamente para este paso —
-   está deshabilitado a propósito (triggers comentados) porque hasta ahora
-   no había una URL pública. Una vez deployado: descomentar `schedule` y
-   `workflow_dispatch` en ese archivo, y cargar los secrets
-   `APP_BASE_URL` (la URL pública que te da Railway, ej.
-   `https://tu-proyecto.up.railway.app`) y `ADMIN_TOKEN` (si lo configuraste)
-   en GitHub (Settings → Secrets and variables → Actions). Sirve como
-   disparador redundante de `POST /api/v1/tracking/run-daily-job` además
-   del scheduler interno.
+4. **Healthcheck, reinicio y réplicas**: se cargan en el panel de Railway, que
+   ya no lee `railway.toml`. Los valores están en
+   [docs/deploy_railway.md](docs/deploy_railway.md): healthcheck `/health`,
+   reinicio "Always" y **1 sola réplica**.
+5. **Foto diaria**: la sigue tomando GitHub Actions. Cargar el secret
+   `DATABASE_URL` en GitHub y no prender `ENABLE_SCHEDULER` en Railway.
 
 Con esto, cada push a `main` dispara un redeploy automático en Railway
 (build de la imagen Docker + healthcheck), y los datos de seguimiento

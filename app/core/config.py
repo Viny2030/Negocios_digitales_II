@@ -142,7 +142,10 @@ class Settings(BaseSettings):
     SNAPSHOT_RETENTION_DAYS: int | None = Field(default=None, ge=1)
 
     # --- Worker de seguimiento (dim_channels / fact_channel_metrics_daily) ---
-    ENABLE_SCHEDULER: bool = True
+    # Apagado: la foto diaria la toma GitHub Actions, también después de desplegar en Railway
+    # (escribe en el mismo Postgres con el secret DATABASE_URL). Con los dos prendidos se toman dos
+    # fotos por día y se gasta el doble de cuota. Poner true solo si no se usa Actions.
+    ENABLE_SCHEDULER: bool = False
     # Corre todos los días por default ("*") — para un proyecto de
     # investigación con acceso real a las APIs conviene un snapshot diario
     # en vez de semanal. `DAILY_JOB_DAY_OF_WEEK` acepta la sintaxis de
@@ -233,6 +236,9 @@ class Settings(BaseSettings):
     # Límite de intentos para /auth/login y /auth/register, por IP y por
     # minuto (freno básico a fuerza bruta y altas masivas). 0 = sin límite.
     AUTH_RATE_LIMIT_PER_MINUTE: int = Field(default=10, ge=0)
+    # Tomar la IP del cliente de `X-Real-IP`. Solo es seguro detrás de un proxy que siempre escriba
+    # ese header. Sin definir: true dentro de Railway, false en cualquier otro lado.
+    TRUST_X_REAL_IP: bool | None = None
 
     @model_validator(mode="after")
     def _resolve_environment(self):
@@ -241,6 +247,8 @@ class Settings(BaseSettings):
             self.APP_ENV = "production" if on_railway else "development"
         if self.APP_ENV == "production" and "USE_MOCK_DATA_IF_NO_CREDENTIALS" not in self.model_fields_set:
             self.USE_MOCK_DATA_IF_NO_CREDENTIALS = False
+        if self.TRUST_X_REAL_IP is None:
+            self.TRUST_X_REAL_IP = bool(os.environ.get("RAILWAY_ENVIRONMENT_NAME"))
         if self.REQUIRE_LOGIN is None:
             self.REQUIRE_LOGIN = self.APP_ENV == "production"
         if self.OPEN_REGISTRATION is None:

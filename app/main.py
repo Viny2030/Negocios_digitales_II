@@ -11,21 +11,23 @@ Documentación interactiva autogenerada:
 Dashboard visual (canales, temáticas, seguimiento diario y métricas del medio):
     /dashboard
 """
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy import text
 
 from app.api.deps import consume_report_credit_on_success
 from app.api.v1.router import api_router
 from app.core.config import get_settings, production_safety_warnings
 from app.core.exceptions import register_exception_handlers
 from app.core.scheduler import shutdown_scheduler, start_scheduler
-from app.db.session import init_db
+from app.db.session import get_session_ctx, init_db
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("channel_analytics.startup")
@@ -65,6 +67,10 @@ async def lifespan(app: FastAPI):
     )
 
     await init_db()
+    if settings.is_production and settings.ENABLE_SCHEDULER:
+        logger.warning(
+            "ENABLE_SCHEDULER=true: si GitHub Actions también toma la foto diaria, se gasta el doble de cuota"
+        )
     start_scheduler()
     yield
     # Shutdown: apaga el scheduler prolijamente.
@@ -170,7 +176,20 @@ async def guia_antifraude_en() -> FileResponse:
     return FileResponse(STATIC_DIR / "antifraude_en.html", media_type="text/html")
 
 
-@app.get("/", tags=["health"], summary="Health check")
+@app.get("/health", tags=["health"], summary="Control de salud: la app responde y llega a la base")
+async def health() -> JSONResponse:
+    """200 si la base responde en menos de 5 segundos; si no, 503. Es el healthcheck de Railway."""
+    try:
+        async with asyncio.timeout(5):
+            async with get_session_ctx() as session:
+                await session.execute(text("SELECT 1"))
+    except Exception:  # noqa: BLE001 - cualquier falla de la base es "no saludable"
+        logger.exception("Control de salud: la base no responde")
+        return JSONResponse({"status": "error", "database": "no responde"}, status_code=503)
+    return JSONResponse({"status": "ok", "database": "ok"})
+
+
+@app.get("/", tags=["health"], summary="Datos de la app (no revisa la base: ver /health)")
 async def health_check() -> dict:
     return {
         "status": "ok",

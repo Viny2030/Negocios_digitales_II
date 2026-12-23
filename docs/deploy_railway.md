@@ -1,28 +1,40 @@
-# Despliegue en Railway sin `railway.toml`
+# Despliegue en Railway
 
-Railway deja de leer `railway.toml` y `railway.json` (Config as Code) el **1 de diciembre de 2026**.
-Desde ese día manda la configuración del servicio en el dashboard. Este repositorio ya no trae
-`railway.toml`: los mismos valores quedan registrados acá y se cargan una sola vez en el dashboard.
+Todavía no hay ningún despliegue. Revisado contra la documentación de Railway el 23/12/2026:
+`railway.toml` y `railway.json` quedaron obsoletos, los servicios nuevos ya no los aceptan y dejan de
+leerse el **1 de enero de 2027**. Por eso este repositorio no trae `railway.toml`: los valores están acá y
+se cargan una sola vez en el panel de Railway.
 
 ## 1. Valores del servicio API (Settings del servicio)
 
-| Ajuste en Railway | Valor | Venía de `railway.toml` |
+| Ajuste en Railway | Valor | Por qué |
 |---|---|---|
-| Build → Builder | Dockerfile | `builder = "DOCKERFILE"` |
-| Build → Dockerfile path | `Dockerfile` | `dockerfilePath` |
-| Deploy → Healthcheck path | `/` | `healthcheckPath` |
-| Deploy → Healthcheck timeout | `100` s | `healthcheckTimeout` |
-| Deploy → Restart policy | On failure, 3 reintentos | `restartPolicyType`, `restartPolicyMaxRetries` |
-| Deploy → Replicas | **1** | `numReplicas = 1` |
-| Settings → Config as code → Config file path | **vacío** | — |
+| Build → Builder | Dockerfile | Railway lo detecta solo al encontrar el `Dockerfile` |
+| Deploy → Healthcheck path | `/health` | Responde 503 si la base no contesta en 5 segundos |
+| Deploy → Healthcheck timeout | `100` s | |
+| Deploy → Restart policy | **Always** | Railway sigue consultando `/health` después de desplegar y reinicia si falla. Con un máximo de reintentos, una caída larga de la base dejaría la app apagada |
+| Deploy → Replicas | **1** | Los topes de intentos y de cuota viven en memoria |
+| Serverless | Desactivado | |
 
-**Una sola réplica, siempre.** El worker diario y el descubrimiento automático corren con
-APScheduler dentro del proceso de FastAPI (`app/core/scheduler.py`), y el límite de intentos de
-`/auth/*` vive en memoria (`app/core/rate_limit.py`). Con dos réplicas, cada job correría dos veces
-y el límite de intentos se dividiría entre procesos.
+**Una sola réplica, siempre.** Con dos, el límite de intentos de `/auth/*` (`app/core/rate_limit.py`) y el
+tope de cuota por usuario (`app/core/quota.py`) se contarían por separado.
 
-Orden seguro: primero cargar estos valores en el dashboard (mientras el archivo exista, el archivo
-gana), después mergear el PR que borra `railway.toml`, y por último vaciar el campo *Config file path*.
+**Quién toma la foto diaria: solo GitHub Actions.** El programador interno viene apagado
+(`ENABLE_SCHEDULER`), y no hay que prenderlo en Railway: se tomarían dos fotos por día. Al desplegar:
+
+1. Migrar el histórico (punto 5).
+2. Cargar en GitHub el secret `DATABASE_URL` con la URL **pública** del Postgres de Railway. Desde ahí los
+   workflows escriben en esa base. **Sin ese secret siguen escribiendo en su copia cifrada, y el sitio de
+   Railway queda sin fotos nuevas.**
+3. Revisar la primera corrida en Actions y que la fecha aparezca en el panel.
+
+**Después del primer despliegue**, comprobar el límite de intentos. Railway documenta que informa la IP del
+visitante en `X-Real-IP`, pero no aclara si pisa uno enviado por el cliente. Con este comando, desde el
+intento 11 tiene que responder 429 aunque el header cambie (los primeros dan 422, porque no mandan datos):
+
+```powershell
+1..12 | ForEach-Object { curl.exe -s -o NUL -w "%{http_code} " -X POST -H "X-Real-IP: 9.9.9.$_" https://TU-DOMINIO/api/v1/auth/login }
+```
 
 ## 2. Que el merge a `main` no despliegue antes de tiempo
 
@@ -41,17 +53,10 @@ gana), después mergear el PR que borra `railway.toml`, y por último vaciar el 
 
 ## 3. Alternativa: Infraestructura como Código (`.railway/railway.ts`)
 
-Railway ofrece `railway config migrate` (CLI 5.49.1 o superior) para traducir el archivo viejo a
-`.railway/railway.ts`. Primero en modo ensayo, sin escribir nada:
-
-```powershell
-railway config migrate --service api
-```
-
-Si el resultado convence: `railway config migrate --apply --delete-files` y después `railway config plan`.
-Requiere Node y el paquete `railway` en el repo, y la documentación de IaC no garantiza que traslade
-la política de reinicio: hay que verificarla a mano con `plan`. Para un servicio único en Python,
-la opción del punto 1 es más simple.
+Es el reemplazo oficial de `railway.toml`. Necesita la CLI de Railway y el paquete de Node `railway` (la
+versión en Python está en beta), y los cambios se aplican a mano con `railway config apply`: Railway no lee ese
+archivo al desplegar. Para un solo servicio, el panel es más simple. Si más adelante conviene, `railway
+config pull` genera el archivo a partir de lo que esté configurado.
 
 ## 4. Respaldo externo de PostgreSQL (`pg_dump`)
 

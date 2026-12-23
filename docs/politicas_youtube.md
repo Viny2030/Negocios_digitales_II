@@ -50,9 +50,12 @@ categoría y país.
 2. ¿Qué relación hay entre el tamaño de un canal y la interacción que recibe?
 3. ¿Qué patrones públicos son compatibles con audiencia inflada, y qué límites tiene detectarlos sin datos
    internos del canal?
+4. Si un canal publica más, ¿crecen más sus vistas la semana siguiente, o publica más porque ya venía creciendo?
+   (Diseño: [diseno_inferencia_causal.md](diseno_inferencia_causal.md); necesita al menos 12 semanas de datos.)
 
 **Método.** Seguimiento diario de unos 2.000 canales públicos: suscriptores, vistas y cantidad de videos, más
-la interacción de sus últimos videos. Estadística descriptiva, índices de desigualdad y correlaciones.
+la interacción de sus últimos videos. Estadística descriptiva, índices de desigualdad, correlaciones e inferencia causal
+con datos de panel (pregunta 4).
 
 **Limitaciones declaradas.** Los canales salen de las tendencias de YouTube, así que no representan a toda la
 plataforma. Los suscriptores vienen redondeados. Las señales de audiencia son indicios, no prueba de fraude.
@@ -68,8 +71,8 @@ Pareto, participación del 10% mayor, tendencias y puntaje de señales de audien
 **Resultados.** Publicación académica, en lo posible de acceso abierto.
 
 **Consultas para incluir en la solicitud**
-1. ¿Se puede conservar una serie diaria de suscriptores y vistas durante todo el estudio? Las preguntas 1 y 2
-   la necesitan, y los términos piden refrescar los datos cada 30 días.
+1. ¿Se puede conservar una serie diaria de suscriptores, vistas y cantidad de videos durante todo el estudio?
+   Las preguntas 1, 2 y 4 la necesitan, y los términos piden refrescar los datos cada 30 días.
 2. ¿Puede acceder al panel privado el resto del equipo de investigación?
 
 ## 4. Retención de fotos

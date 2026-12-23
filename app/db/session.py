@@ -104,8 +104,8 @@ async def _seed_default_channel_types() -> None:
         try:
             await session.commit()
         except IntegrityError:
-            # Dos procesos arrancando en simultáneo (p. ej. `numReplicas`
-            # temporalmente > 1, o dos `uvicorn --reload` locales contra el
+            # Dos procesos arrancando en simultáneo (p. ej. dos réplicas,
+            # o dos `uvicorn --reload` locales contra el
             # mismo archivo SQLite) pueden pasar el chequeo "¿hay filas?" los
             # dos a la vez y chocar en el `UNIQUE` de `name`/`slug` al
             # commitear. No es un error real (el catálogo ya quedó

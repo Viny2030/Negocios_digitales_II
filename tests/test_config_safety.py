@@ -130,3 +130,30 @@ def test_admin_token_se_compara_en_tiempo_constante_y_rechaza_ausente(monkeypatc
         headers={"X-Admin-Token": "otro"},
     )
     assert r.status_code == 401
+
+
+def test_health_revisa_la_base(monkeypatch):
+    import app.main as main_module
+
+    assert client.get("/health").status_code == 200
+
+    def sin_base():
+        raise ConnectionError("clave-secreta-en-la-url")
+
+    monkeypatch.setattr(main_module, "get_session_ctx", sin_base)
+    r = client.get("/health")
+    assert r.status_code == 503
+    assert "clave" not in r.text
+
+
+def test_foto_diaria_solo_en_actions_por_defecto(monkeypatch):
+    monkeypatch.delenv("ENABLE_SCHEDULER", raising=False)
+    assert Settings(_env_file=None, APP_ENV="production").ENABLE_SCHEDULER is False
+
+
+@pytest.mark.parametrize(("en_railway", "esperado"), [(True, True), (False, False)])
+def test_x_real_ip_solo_se_cree_dentro_de_railway(monkeypatch, en_railway, esperado):
+    monkeypatch.delenv("RAILWAY_ENVIRONMENT_NAME", raising=False)
+    if en_railway:
+        monkeypatch.setenv("RAILWAY_ENVIRONMENT_NAME", "production")
+    assert Settings().TRUST_X_REAL_IP is esperado
