@@ -17,7 +17,9 @@ Para producción real (múltiples réplicas del server) esto tendría que
 moverse a un scheduler externo compartido (Celery beat, cron + endpoint
 protegido, etc.) para no disparar los jobs N veces — ver `ENABLE_SCHEDULER`
 para desactivarlo en réplicas secundarias si hace falta (y dejar
-`numReplicas = 1`, ver `railway.toml`).
+una sola réplica, ver `docs/deploy_railway.md`).
+
+Viene apagado (`ENABLE_SCHEDULER=false`): la foto diaria la toma GitHub Actions.
 """
 import logging
 

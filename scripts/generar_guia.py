@@ -89,7 +89,7 @@ GRAPH_TEXT = {
             "dashboard": ("Dashboard", ["/dashboard"]),
             "plans": ("Sesión y planes", ["JWT, gating opcional"]),
             "users": ("Usuarios", ["registro e inicio de sesión"]),
-            "scheduler": ("Programador", ["APScheduler"]),
+            "scheduler": ("Programador", ["GitHub Actions"]),
             "worker": ("Worker de seguimiento", ["foto de cada canal"]),
             "database": ("Base de datos", ["canales y fotos"]),
         },
@@ -124,7 +124,7 @@ GRAPH_TEXT = {
             "dashboard": ("Dashboard", ["/dashboard"]),
             "plans": ("Session and plans", ["JWT, optional gating"]),
             "users": ("Users", ["sign-up and login"]),
-            "scheduler": ("Scheduler", ["APScheduler"]),
+            "scheduler": ("Scheduler", ["GitHub Actions"]),
             "worker": ("Tracking worker", ["snapshot of each channel"]),
             "database": ("Database", ["channels and snapshots"]),
         },
@@ -378,7 +378,7 @@ curl "http://localhost:8000/api/v1/tracking/channels/1/audience-integrity"</code
 </section>
 
 <section id="seguimiento"><h2>7. Seguir canales</h2>
-<p>En la pestaña "Catálogo" podés agregar canales al seguimiento y clasificarlos por tipo. Cada uno recibe una foto al darse de alta y otra en cada corrida del programador, todos los días a las 09:00 UTC por defecto. También podés correrlo a mano con el botón "Correr job ahora". Sin ese historial no hay señales de saltos ni caídas: hacen falta al menos 4 fotos.</p>
+<p>En la pestaña "Catálogo" podés agregar canales al seguimiento y clasificarlos por tipo. Cada uno recibe una foto al darse de alta y otra en cada corrida diaria, que hace GitHub Actions desde las 13:17 UTC. También podés correrlo a mano con el botón "Correr job ahora". Sin ese historial no hay señales de saltos ni caídas: hacen falta al menos 4 fotos.</p>
 </section>
 
 <section id="planes"><h2>8. Planes</h2>
@@ -500,7 +500,7 @@ curl "http://localhost:8000/api/v1/tracking/channels/1/audience-integrity"</code
 </section>
 
 <section id="tracking"><h2>7. Tracking channels</h2>
-<p>In the "Catálogo" tab you can add channels to tracking and classify them by type. Each one gets a snapshot when added and another on every scheduler run, daily at 09:00 UTC by default. You can also run it by hand with the "Correr job ahora" button. Without that history there are no jump or drop signals: they need at least 4 snapshots.</p>
+<p>In the "Catálogo" tab you can add channels to tracking and classify them by type. Each one gets a snapshot when added and another on every daily run, done by GitHub Actions from 13:17 UTC. You can also run it by hand with the "Correr job ahora" button. Without that history there are no jump or drop signals: they need at least 4 snapshots.</p>
 </section>
 
 <section id="plans"><h2>8. Plans</h2>

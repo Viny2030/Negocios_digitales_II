@@ -16,7 +16,7 @@ flowchart TB
     DASH["GET /dashboard<br/>app/static/dashboard.html"]
     GUIA["GET /guia · /guia/en<br/>/guia/en/diagramas"]
     SWAG["GET /docs · /redoc<br/>Swagger and ReDoc"]
-    GHA["GitHub Actions<br/>ci.yml · daily-job.yml"]
+    GHA["GitHub Actions<br/>ci.yml · levantamiento-canales.yml"]
   end
   subgraph APP["app/main.py · FastAPI with lifespan"]
     LIFE["lifespan: production_safety_warnings<br/>init_db · start_scheduler"]
@@ -43,7 +43,7 @@ flowchart TB
     USR["users.py<br/>create_user · set_user_plan"]
     WRK["worker.py · run_daily_snapshot"]
   end
-  SCHED["app/core/scheduler.py · AsyncIOScheduler UTC<br/>daily_channel_snapshot · auto_discovery"]
+  SCHED["app/core/scheduler.py · AsyncIOScheduler UTC<br/>ENABLE_SCHEDULER = false"]
   SEC["app/core/security.py<br/>bcrypt · PyJWT HS256"]
   subgraph PER["app/db · SQLAlchemy 2 async"]
     SESS["session.py · engine · init_db<br/>get_session · lightweight migrations"]
@@ -144,7 +144,7 @@ flowchart TB
     A2["POST /tracking/discover-and-track<br/>round-robin across categories · automatic channel type"]
   end
   subgraph JOB["Daily worker · app/services/worker.py"]
-    W0["scheduler.py · CronTrigger UTC<br/>DAILY_JOB_HOUR_UTC = 9 · every day"]
+    W0["GitHub Actions · 13:17 UTC and backups<br/>levantar_canales.py · scheduler.py off"]
     W1["list_tracked(active_only=True)<br/>group by platform"]
     W2["get_channels_batch(): UC IDs in batches of 50 · 1 u<br/>handles via forHandle, one per call"]
     W3["normalize_channels() and _match_tracked()<br/>by native_id, falling back to handle"]
@@ -307,8 +307,8 @@ flowchart LR
   PR --> MRG["merge into main"]
   MRG --> RW{"Railway: Wait for CI on<br/>and variables set?"}
   RW -- no --> STOP["do not deploy yet<br/>ADMIN_TOKEN · JWT_SECRET_KEY · YOUTUBE_API_KEY<br/>DATABASE_URL · CORS_ALLOWED_ORIGINS"]
-  RW -- yes --> BLD["Dockerfile build<br/>uvicorn --proxy-headers on $PORT"]
+  RW -- yes --> BLD["Dockerfile build<br/>uvicorn --no-proxy-headers on $PORT"]
   BLD --> LS["lifespan: with APP_ENV=production and a missing secret<br/>the app refuses to start"]
-  LS --> HC["healthcheck GET /<br/>1 replica: the scheduler lives in the process"]
+  LS --> HC["healthcheck GET /health: checks the database<br/>1 replica: the limits live in memory"]
   HC --> PGB[("Railway PostgreSQL<br/>external backup with pg_dump")]
 ```

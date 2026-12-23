@@ -28,7 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, verify_admin_token, verify_registration_allowed
 from app.core.exceptions import InvalidCredentialsError, UserNotFoundError
-from app.core.rate_limit import limit_auth_attempts
+from app.core.rate_limit import limit_account_attempts, limit_auth_attempts
 from app.core.security import create_access_token, verify_password
 from app.db.models import User
 from app.db.session import get_session
@@ -63,6 +63,7 @@ async def register(payload: UserRegisterRequest, session: AsyncSession = Depends
     "/login", response_model=TokenResponse, summary="Iniciar sesión", dependencies=[Depends(limit_auth_attempts)],
 )
 async def login(payload: UserLoginRequest, session: AsyncSession = Depends(get_session)) -> TokenResponse:
+    limit_account_attempts(payload.email)
     user = await get_user_by_email(session, payload.email)
     if user is None or not verify_password(payload.password, user.hashed_password):
         raise InvalidCredentialsError()

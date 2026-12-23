@@ -252,3 +252,47 @@ def test_registro_cerrado_solo_con_token_de_admin(client, monkeypatch, token_con
         headers={"X-Admin-Token": header.encode()} if header else {},
     )
     assert r.status_code == esperado
+
+
+def _codigos_de_login(client, n, header, email="nadie{}@example.com"):
+    return [
+        client.post(
+            "/api/v1/auth/login", json={"email": email.format(i), "password": "incorrecta"}, headers={header: f"6.6.6.{i}"},
+        ).status_code for i in range(n)
+    ]
+
+
+@pytest.mark.parametrize(("en_railway", "header", "esperado"), [
+    (False, "X-Forwarded-For", [401, 401, 429]),  # IP inventada: no saltea el límite
+    (False, "X-Real-IP", [401, 401, 429]),
+    (True, "X-Forwarded-For", [401, 401, 429]),
+    (True, "X-Real-IP", [401, 401, 401]),  # la pone el proxy: son tres visitantes distintos
+])
+def test_la_ip_inventada_no_saltea_el_limite(client, monkeypatch, en_railway, header, esperado):
+    import app.core.rate_limit as rl
+
+    monkeypatch.setattr(rl.settings, "AUTH_RATE_LIMIT_PER_MINUTE", 2)
+    monkeypatch.setattr(rl.settings, "TRUST_X_REAL_IP", en_railway)
+    assert _codigos_de_login(client, 3, header) == esperado
+
+
+def test_limite_por_cuenta_aunque_cambie_la_ip(client, monkeypatch):
+    import app.core.rate_limit as rl
+
+    monkeypatch.setattr(rl.settings, "AUTH_RATE_LIMIT_PER_MINUTE", 1)
+    monkeypatch.setattr(rl.settings, "TRUST_X_REAL_IP", True)
+    assert _codigos_de_login(client, 4, "X-Real-IP", "ana@example.com") == [401, 401, 401, 429]
+
+
+def test_ipv6_se_cuenta_por_red(monkeypatch):
+    from starlette.requests import Request
+
+    import app.core.rate_limit as rl
+
+    monkeypatch.setattr(rl.settings, "TRUST_X_REAL_IP", True)
+
+    def ip(value):
+        return rl.client_ip(Request({"type": "http", "headers": [(b"x-real-ip", value)], "client": ("10.0.0.1", 1)}))
+
+    assert ip(b"2001:db8::1") == ip(b"2001:db8::2") != ip(b"2001:db8:0:1::1")
+    assert ip(b"cualquier cosa") == "10.0.0.1"

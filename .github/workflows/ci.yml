@@ -3,7 +3,7 @@
 # perfecto en local) no se ejecutaban en ningún lado automáticamente — un
 # bug como el de `platform=all` en /analytics/* podía llegar a `main` sin
 # que nadie lo notara. Esto es intencionalmente independiente de
-# `daily-job.yml` (que dispara el worker diario contra un deploy real): acá
+# `levantamiento-canales.yml` (que toma la foto diaria): acá
 # no se toca ninguna API externa ni credencial, todo corre en modo mock.
 name: CI
 
