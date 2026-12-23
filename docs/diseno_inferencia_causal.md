@@ -1,7 +1,7 @@
 # Diseño: inferencia causal con grafos
 
-Estado al 23/12/2026: **etapas 1 y 2 hechas** (estimador, simulador y panel
-semanal); las etapas 3 y 4 no están programadas. Este archivo no incluye datos de canales de
+Estado al 23/12/2026: **etapas 1 a 3 hechas** (estimador, simulador, panel
+semanal y pestaña "Causalidad"). Falta la 4: los resultados. Este archivo no incluye datos de canales de
 YouTube: los números de la sección 5 salen de datos simulados.
 
 ## 1. Preguntas
@@ -170,8 +170,9 @@ después, y esa prueba daría falsas alarmas.
 | Hito | Fecha |
 |---|---|
 | Primera semana del panel (unos 800 canales) | 30/11/2026 |
+| Se llega a 12 semanas, solo con los 800 canales iniciales | 21/02/2027 |
 | Primera semana completa con 2.000 canales | 14/12/2026 |
-| 12 semanas: primer resultado, exploratorio | 07/03/2027 |
+| 12 semanas con 2.000 canales: primer resultado, exploratorio | 07/03/2027 |
 | 26 semanas: resultado principal | 13/06/2027 |
 
 **Depende de la autorización de YouTube.** Sin ella no se pueden guardar más de 30 días ni calcular métricas
@@ -182,8 +183,6 @@ Los resultados por canal no se publican.
 
 1. **Hecha.** Simulador y estimador, con tests que exigen recuperar un efecto conocido y no inventar uno nulo.
 2. **Hecha.** Panel semanal y controles de calidad.
-3. Pestaña "Causalidad", con acceso solo para el equipo: grafo, supuestos y avance de semanas. **No muestra
+3. **Hecha.** Pestaña "Causalidad", con acceso solo para el equipo: grafo, supuestos y avance de semanas. **No muestra
    ningún efecto antes de las 12 semanas.** Grafos y guía en español e inglés.
 4. Resultado exploratorio en marzo y principal en junio de 2027.
-
-La etapa 3 se puede programar y probar con datos simulados.
