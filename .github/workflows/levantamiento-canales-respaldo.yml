@@ -1,6 +1,7 @@
 # Levantamiento de canales (respaldo): tres veces por día después del principal, reusa
 # levantamiento-canales.yml en modo "respaldo". Si la foto de hoy ya está tomada no consulta la
-# API ni gasta cuota (y no manda mail); si falta, porque el principal falló, se demoró o GitHub
+# API ni gasta cuota (y no manda mail), y tampoco si GitHub lo demoró hasta después de la
+# medianoche UTC y la última foto es de hace pocas horas; si falta, porque el principal falló, se demoró o GitHub
 # no lo disparó, la toma, guarda la base y avisa por mail. La explicación completa, los secrets y
 # dónde vive la base están en levantamiento-canales.yml.
 name: Levantamiento de canales (respaldo)

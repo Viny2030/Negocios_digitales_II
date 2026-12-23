@@ -15,7 +15,9 @@ Si ningún canal quedó con foto (cuota agotada, clave inválida) sale con códi
 workflow no reemplaza la base anterior por una que no suma nada.
 
 `--solo-si-falta`: si hoy ya tienen foto al menos el 98% de los canales activos, no consulta la
-API (no gasta cuota) y lo informa. Es lo que hace el workflow de respaldo.
+API (no gasta cuota) y lo informa. Es lo que hace el workflow de respaldo. Tampoco la consulta si
+hoy no hay foto pero la última tiene menos de `MIN_HOURS_BETWEEN_PHOTOS`: pasa cuando GitHub demora
+el respaldo hasta después de la medianoche UTC, y la foto nueva sería una copia de la anterior.
 
 Revisa también los últimos `GAP_WINDOW_DAYS` días (sin contar hoy) y, si alguno quedó sin
 ninguna foto, lo agrega al resumen y escribe `dias_sin_foto=AAAA-MM-DD,...` en `GITHUB_OUTPUT`
@@ -42,7 +44,7 @@ import argparse
 import asyncio
 import os
 import sys
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from app.core.config import Settings, get_settings
 
@@ -56,6 +58,10 @@ EXIT_EMPTY_DATABASE = 3
 # todos los días gastando cuota por nada. Una foto sin interacción medida cuenta como faltante;
 # lo normal es que sean menos del 1% (canales sin videos públicos).
 ALREADY_DONE_SHARE = 0.98
+
+# Separa un respaldo demorado (la foto anterior es de esa misma tarde) de uno que hace falta: el
+# primero del día es a las 17:47 UTC, casi 18 horas después de la foto más tardía del día anterior.
+MIN_HOURS_BETWEEN_PHOTOS = 16
 
 # Días hacia atrás (sin contar hoy) en los que se buscan fotos faltantes.
 GAP_WINDOW_DAYS = 7
@@ -115,6 +121,15 @@ def already_done_markdown(snapshots_today: int, active_channels: int, today: dat
         "## Levantamiento diario de canales\n\n"
         f"La foto del {today:%d/%m/%Y} ya estaba tomada: {snapshots_today} de {active_channels} canales activos. "
         "No se consultó la API.\n"
+    )
+
+
+def recent_photo_markdown(active_channels: int, today: date) -> str:
+    return (
+        "## Levantamiento diario de canales\n\n"
+        f"El respaldo arrancó demorado, ya con fecha {today:%d/%m/%Y}, y la última foto de los {active_channels} "
+        f"canales activos tiene menos de {MIN_HOURS_BETWEEN_PHOTOS} horas. No se consultó la API: la foto de hoy la "
+        "toma la corrida principal.\n"
     )
 
 
@@ -214,6 +229,14 @@ async def run(only_if_missing: bool = False) -> int:
         )).scalar_one()
         # Fotos de YouTube sin interacción medida: si son muchas, el respaldo las completa.
         unmeasured_today = 0
+        recent_photos = (await session.execute(
+            select(func.count(ChannelMetricSnapshot.tracked_channel_id.distinct()))
+            .join(TrackedChannel, ChannelMetricSnapshot.tracked_channel_id == TrackedChannel.id)
+            .where(
+                TrackedChannel.active.is_(True),
+                ChannelMetricSnapshot.fetched_at > datetime.utcnow() - timedelta(hours=MIN_HOURS_BETWEEN_PHOTOS),
+            )
+        )).scalar_one()
         if settings.YOUTUBE_ENGAGEMENT_RECENT_VIDEOS > 0:
             measured = or_(
                 func.coalesce(ChannelMetricSnapshot.engagement_videos_sampled, 0) > 0,  # NULL anularía el `~`
@@ -241,6 +264,10 @@ async def run(only_if_missing: bool = False) -> int:
 
     if only_if_missing and already_done(snapshots_today - unmeasured_today, active_channels):
         _write_outputs(already_done_markdown(snapshots_today, active_channels, today), "ya_estaba", gaps)
+        return EXIT_OK
+
+    if only_if_missing and snapshots_today == 0 and already_done(recent_photos, active_channels):
+        _write_outputs(recent_photo_markdown(active_channels, today), "ya_estaba", gaps)
         return EXIT_OK
 
     result = await run_daily_snapshot()
