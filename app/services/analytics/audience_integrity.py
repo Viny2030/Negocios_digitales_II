@@ -317,7 +317,9 @@ def channel_from_snapshot(tracked, snapshot) -> UnifiedChannel:
         total_posts=snapshot.total_posts,
         raw_interactions=snapshot.raw_interactions,
         normalized_er=snapshot.normalized_er,
-        engagement_videos_sampled=1 if snapshot.raw_interactions > 0 else None,
+        engagement_videos_sampled=(
+            snapshot.engagement_videos_sampled or (1 if snapshot.has_engagement else None)
+        ),
         tier=ContentTier.classify(snapshot.followers),
         is_mock="_mock_" in tracked.native_id,
     )

@@ -32,6 +32,7 @@ from app.models.schemas import (
 from app.services.analytics.anomalies import detect_anomalies
 from app.services.orchestrator import (
     DISCOVER_SORT_FIELDS,
+    average_ner,
     build_summary,
     category_label,
     discover_by_category_unified,
@@ -167,7 +168,7 @@ async def discover_channels_by_category(
     def _category_channels(category_key: str, p: Platform, channels: list) -> CategoryChannels:
         n = len(channels)
         total_followers = sum(c.followers for c in channels)
-        avg_er = round(sum(c.normalized_er for c in channels) / n, 4) if n else 0.0
+        avg_er = round(average_ner(channels), 4)
         # Igual que en /analytics/anomalies y /analytics/overview: necesita
         # al menos 4 canales para estimar cuartiles de forma confiable —
         # con menos, se omite en vez de fallar toda la categoría.

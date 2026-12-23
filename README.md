@@ -138,7 +138,7 @@ hasta que exista una URL pública, ver "Deploy en Railway").
 | Método | Ruta | Descripción |
 |---|---|---|
 | POST | `/api/v1/analyze` | Pipeline completo: busca en YouTube + TikTok, normaliza y devuelve canales + resumen (con benchmark de industria por plataforma) |
-| GET | `/api/v1/channels/search?query=&platform=youtube\|tiktok\|all&limit=` | Búsqueda unificada |
+| GET | `/api/v1/channels/search?query=&platform=youtube\|tiktok\|all&limit=` | Búsqueda unificada. `limit` hasta `MAX_SEARCH_LIMIT` (2000 por default); YouTube recorre páginas y no impone un tope artificial de 50/100, aunque la API puede devolver menos resultados (y el costo de cuota crece por página) |
 | GET | `/api/v1/channels/discover?platform=&limit=&sort_by=followers\|total_views\|total_posts\|normalized_er` | **Todos los temas**, lista única: candidatos de temas bien distintos, ordenados de mayor a menor por la métrica elegida. `limit` hasta `DISCOVER_MAX_LIMIT` (2000 por default) |
 | GET | `/api/v1/channels/discover/by-category?platform=&limit_per_category=&sort_by=` | **Todos los temas**, por categoría: igual que el anterior pero sin mezclar — un ranking independiente por cada categoría/tópico |
 | GET | `/api/v1/analytics/benchmarks?platform=youtube\|tiktok\|all` | **Métricas del medio**: ficha de referencia de industria por plataforma (fórmula y rango de ER, retención, frecuencia de publicación típica, vida útil del contenido, riesgo de sesgo). No requiere `query`, no consulta APIs externas. |
@@ -384,6 +384,8 @@ consigna fue dejar lista la arquitectura de niveles, no el cobro real).
 > `/analyze`, `/channels/*` y `/analytics/*` (excepto `/benchmarks`)
 > funcionan igual **sin login**, como antes de agregar suscripciones — no
 > hace falta crear una cuenta para usar el dashboard en el día a día.
+> **En producción sí hace falta una sesión**, con cualquier plan (`REQUIRE_LOGIN`,
+> activo por default en Railway): cada consulta gasta cuota de YouTube.
 > Poner `REQUIRE_SUBSCRIPTION=true` en `.env` (y reiniciar el server) para
 > que esos endpoints exijan de verdad sesión + plan activo (p. ej. para
 > una demo o entrega formal de este sistema de planes).
@@ -507,10 +509,21 @@ el filesystem del contenedor.
 
 ## Límites a tener en cuenta
 
-- **YouTube**: `search.list` cuesta 100 unidades/llamada (máx. ~100
-  búsquedas/día con la cuota gratuita); `channels.list` en lote de 50 IDs
-  cuesta 1 unidad. El colector ya usa esta estrategia de dos pasos para
-  minimizar consumo.
+- **YouTube**: desde el 01/06/2026 `search.list` tiene un cupo propio de 100
+  llamadas por día, aparte de las 10.000 unidades del resto; `channels.list`
+  en lote de 50 IDs cuesta 1 unidad. Una foto de 2.000 canales usa unas
+  2.440 unidades.
+- **Reserva para la foto diaria**: las consultas de los usuarios no pueden
+  pasar de `YOUTUBE_DAILY_QUOTA_UNITS - YOUTUBE_RESERVED_UNITS` (6.000
+  unidades por default) ni de 1.500 unidades y 20 búsquedas por usuario
+  (`USER_DAILY_QUOTA_UNITS`, `USER_DAILY_SEARCH_CALLS`). Pasado el tope
+  responden 429. La cuenta vive en memoria: vuelve a cero si se reinicia la app.
+- **Fallas de YouTube**: los errores pasajeros se reintentan hasta 4 veces
+  (`HTTP_MAX_ATTEMPTS`). Si se pierde un lote, los demás canales se guardan
+  igual. Una interacción que no se pudo medir se muestra como "—", no como 0.
+- **Políticas de YouTube**: guardar historial de más de 30 días y calcular
+  métricas propias requiere autorización de Google. Ver
+  [docs/politicas_youtube.md](docs/politicas_youtube.md).
 - **TikTok**: la API oficial no siempre expone búsqueda libre por keyword
   según el nivel de acceso aprobado; por eso el colector prioriza el modo
   mock salvo que configures credenciales con el producto correcto

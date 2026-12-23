@@ -217,3 +217,19 @@ def test_login_tiene_limite_de_intentos_por_minuto(client, monkeypatch):
     body = {"email": "nadie@example.com", "password": "incorrecta"}
     codes = [client.post("/api/v1/auth/login", json=body).status_code for _ in range(4)]
     assert codes == [401, 401, 401, 429]
+
+
+@pytest.mark.parametrize("path", [
+    "/api/v1/channels/discover?limit=10",
+    "/api/v1/channels/discover/by-category?limit_per_category=5",
+    "/api/v1/channels/search?query=cocina&limit=5",
+    "/api/v1/analytics/overview?query=cocina&limit=5",
+    "/api/v1/tracking/channels",
+])
+def test_con_login_obligatorio_alcanza_cualquier_cuenta(client, monkeypatch, path):
+    """REQUIRE_LOGIN (default en producción): sin sesión, 401; con plan free, funciona."""
+    monkeypatch.setattr(deps.settings, "REQUIRE_LOGIN", True)
+    assert client.get(path).status_code == 401
+    r = client.post("/api/v1/auth/register", json={"email": "ana@example.com", "password": "una-clave-larga"})
+    headers = {"Authorization": f"Bearer {r.json()['access_token']}"}
+    assert client.get(path, headers=headers).status_code == 200

@@ -15,9 +15,9 @@ Dependencias de FastAPI compartidas entre routers:
     (proyecciones de tendencia y recomendaciones de política general).
 
 Interruptor `settings.REQUIRE_SUBSCRIPTION` (default `False`): con el
-gating desactivado (default), `require_full_access`/`require_premium` NO
-llaman siquiera a `get_current_user` — ni piden `Authorization`, para no
-romper el uso sin login que tenía el proyecto antes de agregar planes.
+gating desactivado (default), `require_full_access`/`require_premium` no
+exigen plan. Tampoco piden `Authorization` en desarrollo; en producción sí
+(`REQUIRE_LOGIN`), porque cada consulta gasta cuota de YouTube.
 Poner `REQUIRE_SUBSCRIPTION=true` en `.env` para exigir de verdad sesión +
 plan activo (p. ej. para una demo/entrega formal del sistema de planes).
 """
@@ -26,6 +26,7 @@ import secrets
 from fastapi import Depends, Header, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import quota
 from app.core.config import get_settings
 from app.core.exceptions import (
     NotAuthenticatedError,
@@ -112,13 +113,19 @@ async def require_full_access(
     `yield`: FastAPI corre su código de salida normalmente aunque la
     request termine en 422 por validación.
 
-    Si `settings.REQUIRE_SUBSCRIPTION` es `False` (default), no hace nada
-    — ni siquiera exige `Authorization` — y el endpoint queda abierto.
+    Si `settings.REQUIRE_SUBSCRIPTION` es `False` (default), alcanza con tener
+    sesión, y solo si `REQUIRE_LOGIN` está activo (default en producción).
+
+    Declara además quién hace el pedido, para el tope de cuota de YouTube
+    por usuario (ver `app/core/quota.py`).
     """
     if not settings.REQUIRE_SUBSCRIPTION:
-        return None
+        user = await get_current_user(authorization, session) if settings.REQUIRE_LOGIN else None
+        quota.set_caller(user.id if user else None)
+        return user
 
     user = await get_current_user(authorization, session)
+    quota.set_caller(user.id)
     if user.has_active_subscription or (user.plan == "unica" and user.has_open_report_window):
         return user
     if user.plan == "unica" and user.report_credits > 0:
@@ -155,7 +162,7 @@ async def require_premium(
     Igual que `require_full_access`: sin efecto si `REQUIRE_SUBSCRIPTION=False`.
     """
     if not settings.REQUIRE_SUBSCRIPTION:
-        return None
+        return await get_current_user(authorization, session) if settings.REQUIRE_LOGIN else None
 
     user = await get_current_user(authorization, session)
     if not user.has_premium_access:

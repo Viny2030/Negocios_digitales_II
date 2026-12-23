@@ -763,7 +763,7 @@
     </div>
   </section>
 
-  <footer>Channel Analytics Core · datos en modo mock si no hay credenciales de API cargadas en el backend</footer>
+  <footer>Channel Analytics Core · datos en modo mock si no hay credenciales de API cargadas en el backend.<br/>El NER, las señales de audiencia, las proyecciones y las comparaciones son cálculos propios de este sitio: no son datos ni métricas de YouTube o TikTok.</footer>
 </main>
 
 <div id="tooltip"></div>
@@ -812,6 +812,12 @@
     if (n === null || n === undefined || isNaN(n)) return "—";
     return n.toFixed(d === undefined ? 2 : d) + "%";
   }
+  // NER de un canal, o "—" si no se pudo medir (un 0 ahí no es interacción nula).
+  function hasNer(c) {
+    if (c.normalized_er === null || c.normalized_er === undefined) return false;
+    return c.normalized_er > 0 || c.platform !== "youtube" || !!c.is_mock || c.engagement_videos_sampled > 0;
+  }
+  function fmtNer(c) { return hasNer(c) ? fmtPct(c.normalized_er) : "—"; }
   function escapeHtml(s) {
     return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   }
@@ -861,6 +867,9 @@
     if (!res.ok) {
       let detail = res.statusText;
       try { const body = await res.json(); detail = body.message || JSON.stringify(body); } catch (e) {}
+      if (res.status === 401 && !url.startsWith(`${API}/auth/`)) {
+        detail = "Iniciá sesión en la pestaña Cuenta para hacer esta consulta.";
+      }
       throw new Error(detail);
     }
     return res.json();
@@ -1301,7 +1310,7 @@
         <td class="num">${fmtCompact(c.followers)}</td>
         <td class="num">${fmtCompact(c.total_views)}</td>
         <td class="num">${fmtInt(c.total_posts)}</td>
-        <td class="num">${fmtPct(c.normalized_er)}</td>
+        <td class="num">${fmtNer(c)}</td>
         <td>${anomaly}</td>
         <td class="inline-actions">${analyzeBtn}${followBtn}</td>
       </tr>`;
@@ -1474,7 +1483,11 @@
 
     const meterEl = document.getElementById("channel-detail-ner-meter");
     const bench = state.benchmarks[c.platform];
-    if (bench) {
+    if (!hasNer(c)) {
+      meterEl.innerHTML = "";
+      document.getElementById("channel-detail-ner-sub").textContent =
+        "Sin dato: no se pudo medir la interacción de sus videos recientes. No significa interacción nula.";
+    } else if (bench) {
       const maxScale = Math.max(bench.engagement_benchmark_max_pct * 1.5, c.normalized_er * 1.1, 0.1);
       renderMeter(meterEl, c.normalized_er / maxScale, PLATFORM_COLOR[c.platform]);
       const status = c.normalized_er < bench.engagement_benchmark_min_pct ? "por debajo del"
@@ -2220,7 +2233,7 @@
         <td class="num">${fmtCompact(c.followers)}</td>
         <td class="num">${fmtCompact(c.total_views)}</td>
         <td class="num">${fmtInt(c.total_posts)}</td>
-        <td class="num">${fmtPct(c.normalized_er)}</td>
+        <td class="num">${fmtNer(c)}</td>
         <td>${anomaly}</td>
         <td class="inline-actions">${analyzeBtn}${followBtn}</td>
       </tr>`;
@@ -2404,6 +2417,7 @@
       statusEl.textContent = "";
       document.getElementById("login-form").reset();
       renderAccountUI();
+      loadTrackedChannels();
     } catch (e) {
       statusEl.style.color = "var(--status-critical)";
       statusEl.textContent = "No se pudo iniciar sesión: " + e.message;
@@ -2424,6 +2438,7 @@
       statusEl.textContent = "";
       document.getElementById("register-form").reset();
       renderAccountUI();
+      loadTrackedChannels();
     } catch (e) {
       statusEl.style.color = "var(--status-critical)";
       statusEl.textContent = "No se pudo crear la cuenta: " + e.message;
@@ -2816,6 +2831,8 @@
   initStockTab();
   initAuthTab();
   initManualTab();
+  // Antes de las primeras consultas: en producción piden sesión.
+  state.token = localStorage.getItem("cac_token");
   loadBenchmarks();
   loadChannelTypes();
   loadTrackedChannels();
@@ -2824,7 +2841,6 @@
 
   // Sesión persistida (localStorage): si había un token guardado, validarlo
   // contra /auth/me y refrescar el estado de cuenta (plan, créditos, etc.).
-  state.token = localStorage.getItem("cac_token");
   refreshMe();
 })();
 </script>

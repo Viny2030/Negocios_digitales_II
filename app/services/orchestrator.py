@@ -10,6 +10,7 @@ from app.core.config import get_settings
 from app.core.exceptions import InsufficientDataError, PlatformAPIError, UnsupportedPlatformError
 from app.models.domain import Platform
 from app.models.schemas import PlatformSummary, UnifiedChannel
+from app.services.analytics.audience_integrity import ner_available
 from app.services.analytics.benchmarks import compare_to_benchmark
 from app.services.analytics.normalizer import apply_recent_engagement, normalize_channels
 from app.services.collectors.base import BaseCollector
@@ -94,6 +95,12 @@ async def fetch_unified_channels(
     return dict(zip(resolved_platforms, results_per_platform, strict=True))
 
 
+def average_ner(channels: list[UnifiedChannel]) -> float:
+    """NER promedio de los canales en los que se pudo medir (0.0 si no se pudo en ninguno)."""
+    measured = [c.normalized_er for c in channels if ner_available(c)]
+    return sum(measured) / len(measured) if measured else 0.0
+
+
 def build_summary(channels_by_platform: dict[Platform, list[UnifiedChannel]]) -> list[PlatformSummary]:
     summaries: list[PlatformSummary] = []
     for platform, channels in channels_by_platform.items():
@@ -106,7 +113,7 @@ def build_summary(channels_by_platform: dict[Platform, list[UnifiedChannel]]) ->
 
         total_followers = sum(c.followers for c in channels)
         total_views = sum(c.total_views for c in channels)
-        avg_ner = sum(c.normalized_er for c in channels) / len(channels)
+        avg_ner = average_ner(channels)
 
         summaries.append(PlatformSummary(
             platform=platform,
@@ -114,7 +121,7 @@ def build_summary(channels_by_platform: dict[Platform, list[UnifiedChannel]]) ->
             total_followers=total_followers,
             total_views=total_views,
             avg_normalized_er=round(avg_ner, 4),
-            benchmark=compare_to_benchmark(platform, avg_ner),
+            benchmark=compare_to_benchmark(platform, avg_ner) if any(map(ner_available, channels)) else None,
             mock_data=any(c.is_mock for c in channels),
         ))
     return summaries
@@ -227,9 +234,15 @@ async def _discover_by_category_and_normalize(
             seen.add(channel.universal_id)
             deduped.append(channel)
 
-        if with_engagement and sort_by == "normalized_er":
+        if sort_by == "normalized_er":
+            # El NER de YouTube no viene en `channels.list`: hay que muestrear
+            # videos recientes ANTES de ordenar y truncar. Ordenar antes con
+            # NER=0 descartaría justamente los canales que luego tendrían NER
+            # alto. `enrich_engagement` es no-op para los ya muestreados.
             deduped = await enrich_engagement(platform, deduped)
-        deduped.sort(key=lambda c: getattr(c, sort_by), reverse=True)
+            deduped.sort(key=lambda c: c.normalized_er, reverse=True)
+        else:
+            deduped.sort(key=lambda c: getattr(c, sort_by), reverse=True)
         normalized_by_category[category_key] = deduped[:limit_per_category]
 
     if with_engagement:

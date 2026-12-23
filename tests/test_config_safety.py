@@ -40,6 +40,22 @@ def test_cors_allowed_origins_accepts_comma_separated_string():
     assert settings.CORS_ALLOWED_ORIGINS == ["https://a.com", "https://b.com"]
 
 
+@pytest.mark.parametrize(("valor", "esperado"), [
+    ("https://a.com", ["https://a.com"]),
+    ("https://a.com, https://b.com", ["https://a.com", "https://b.com"]),
+    ('["https://a.com"]', ["https://a.com"]),
+])
+def test_cors_se_lee_de_la_variable_de_entorno(monkeypatch, valor, esperado):
+    monkeypatch.setenv("CORS_ALLOWED_ORIGINS", valor)
+    assert Settings().CORS_ALLOWED_ORIGINS == esperado
+
+
+@pytest.mark.parametrize(("entorno", "esperado"), [("production", True), ("development", False)])
+def test_login_obligatorio_solo_en_produccion_por_defecto(entorno, esperado):
+    assert Settings(APP_ENV=entorno).REQUIRE_LOGIN is esperado
+    assert Settings(APP_ENV=entorno, REQUIRE_LOGIN=not esperado).REQUIRE_LOGIN is not esperado
+
+
 def test_cors_default_wildcard_does_not_also_send_allow_credentials():
     """
     Con la config default (`CORS_ALLOWED_ORIGINS=["*"]`) el middleware NO

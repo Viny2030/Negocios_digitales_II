@@ -113,6 +113,46 @@ async def test_discover_by_category_unified_rejects_invalid_sort_by():
         )
 
 
+@pytest.mark.asyncio
+async def test_discover_by_category_normalized_er_samples_before_truncating(monkeypatch):
+    """No se puede ordenar por NER y recortar antes de muestrear engagement.
+
+    YouTube no incluye likes/comentarios recientes en `channels.list`; con
+    `normalized_er`, los canales con NER inicial 0 tienen que poder entrar
+    al recorte después de `enrich_engagement`.
+    """
+    from app.services import orchestrator
+
+    def raw_channel(native_id: str) -> dict:
+        return {"id": native_id, "snippet": {"title": native_id}, "statistics": {}}
+
+    class DummyCollector:
+        async def discover_by_category(self, limit_per_category: int):
+            return {"10": [raw_channel("low"), raw_channel("high"), raw_channel("mid")]}
+
+    async def fake_enrich(platform: Platform, channels):
+        scores = {"low": 1.0, "mid": 5.0, "high": 20.0}
+        return [
+            channel.model_copy(update={
+                "normalized_er": scores[channel.native_id],
+                "engagement_videos_sampled": 10,
+            })
+            for channel in channels
+        ]
+
+    monkeypatch.setattr(orchestrator, "enrich_engagement", fake_enrich)
+    monkeypatch.setitem(orchestrator._COLLECTORS, Platform.YOUTUBE, DummyCollector)
+
+    by_category = await orchestrator._discover_by_category_and_normalize(
+        Platform.YOUTUBE,
+        limit_per_category=1,
+        sort_by="normalized_er",
+        with_engagement=False,
+    )
+
+    assert [c.native_id for c in by_category["10"]] == ["high"]
+
+
 def test_category_label_maps_youtube_ids_and_passes_through_generic_topics():
     # Un ID real de categoría de YouTube tiene nombre legible propio.
     assert category_label(Platform.YOUTUBE, "10") == "Música"

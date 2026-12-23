@@ -41,6 +41,8 @@ def project_metric(
         raise InsufficientDataError(
             f"Métrica no proyectable: '{field}'. Disponibles: {', '.join(PROJECTABLE_FIELDS)}"
         )
+    if field == "normalized_er":
+        snapshots = [s for s in snapshots if s.has_engagement]  # un 0 "sin dato" inventaría una caída
     if len(snapshots) < MIN_SNAPSHOTS_FOR_PROJECTION:
         raise InsufficientDataError(
             f"Se necesitan al menos {MIN_SNAPSHOTS_FOR_PROJECTION} snapshots semanales para proyectar "

@@ -35,6 +35,10 @@ class BaseCollector(ABC):
     def __init__(self) -> None:
         if not hasattr(self, "platform"):
             raise NotImplementedError("Cada colector debe declarar su 'platform'")
+        # Lo que no se pudo traer: lo informa el worker en el resultado de la foto.
+        self.failed_identifiers: set[str] = set()
+        self.failures: list[Exception] = []
+        self.engagement_failures = 0
 
     @abstractmethod
     async def is_configured(self) -> bool:

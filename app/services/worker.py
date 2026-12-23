@@ -14,15 +14,20 @@ limit puntual, no encontrado) el resto del lote sigue procesándose y el
 error queda reportado en `DailyJobResult.errors` en vez de tirar abajo
 todo el job.
 """
+import logging
 from dataclasses import dataclass, field
 
+from app.core.config import get_settings
 from app.db.models import TrackedChannel
 from app.db.session import get_session_ctx
 from app.models.domain import Platform
+from app.models.schemas import UnifiedChannel
 from app.services.analytics.normalizer import normalize_channels
 from app.services.collectors.tiktok import TikTokCollector
 from app.services.collectors.youtube import YouTubeCollector
-from app.services.tracked_channels import list_tracked, upsert_snapshot_from_channel
+from app.services.tracked_channels import delete_snapshots_older_than, list_tracked, save_snapshots
+
+logger = logging.getLogger("channel_analytics.worker")
 
 _COLLECTORS = {Platform.YOUTUBE: YouTubeCollector, Platform.TIKTOK: TikTokCollector}
 
@@ -32,34 +37,36 @@ class DailyJobResult:
     channels_evaluated: int = 0
     snapshots_created: int = 0
     snapshots_updated: int = 0
+    snapshots_deleted: int = 0  # por SNAPSHOT_RETENTION_DAYS
     errors: list[str] = field(default_factory=list)
 
 
-def _match_tracked(tracked_list: list[TrackedChannel], native_id: str, handle: str | None) -> TrackedChannel | None:
+def _index_tracked(tracked_list: list[TrackedChannel]) -> dict[str, TrackedChannel]:
     """
-    Empareja un canal normalizado (devuelto por la API) con el registro de
-    `TrackedChannel` que lo originó. No se puede asumir que el orden de la
-    respuesta en lote coincide con el orden pedido, así que se matchea por
-    ID nativo primero y por handle como respaldo (p. ej. si trackeaste un
-    canal de YouTube por @handle, la API devuelve su UC-id real y hay que
-    reconciliarlo igual).
+    Índice para emparejar lo que devuelve la API con el canal que lo originó.
+    No se puede asumir que el orden de la respuesta en lote coincide con el
+    pedido, así que se busca por ID nativo y, de respaldo, por handle (p. ej.
+    si trackeaste un canal de YouTube por @handle, la API devuelve su UC-id
+    real y hay que reconciliarlo igual).
     """
+    index: dict[str, TrackedChannel] = {}
     for tc in tracked_list:
-        if tc.native_id == native_id:
-            return tc
-    handle_norm = (handle or "").lstrip("@").lower()
-    if handle_norm:
-        for tc in tracked_list:
-            if (tc.handle or "").lstrip("@").lower() == handle_norm or tc.native_id.lstrip("@").lower() == handle_norm:
-                return tc
-    return None
+        for handle in (tc.handle, tc.native_id):
+            if handle:
+                index.setdefault("@" + handle.lstrip("@").lower(), tc)
+    # Después de los handles: el ID nativo tiene prioridad.
+    index.update({tc.native_id: tc for tc in tracked_list})
+    return index
 
 
 async def run_daily_snapshot() -> DailyJobResult:
+    settings = get_settings()
     result = DailyJobResult()
 
     async with get_session_ctx() as session:
         tracked = await list_tracked(session, active_only=True)
+        # Sueltos de la sesión: un rollback al guardar vencería estos objetos.
+        session.expunge_all()
         result.channels_evaluated = len(tracked)
         if not tracked:
             return result
@@ -89,28 +96,42 @@ async def run_daily_snapshot() -> DailyJobResult:
                 result.errors.append(f"{platform.value}: fallo al normalizar resultados: {exc}")
                 continue
 
-            matched_ids: set[int] = set()
+            index = _index_tracked(group)
+            to_save: dict[int, UnifiedChannel] = {}
             for channel in unified:
-                tracked_channel = _match_tracked(group, channel.native_id, channel.handle)
+                handle = (channel.handle or "").lstrip("@").lower()
+                tracked_channel = index.get(channel.native_id) or (index.get("@" + handle) if handle else None)
                 if tracked_channel is None:
                     result.errors.append(
                         f"{platform.value}: no se pudo emparejar '{channel.native_id}' con un canal trackeado"
                     )
                     continue
-                matched_ids.add(tracked_channel.id)
-                try:
-                    _, created = await upsert_snapshot_from_channel(session, tracked_channel.id, channel)
-                    if created:
-                        result.snapshots_created += 1
-                    else:
-                        result.snapshots_updated += 1
-                except Exception as exc:  # noqa: BLE001
-                    result.errors.append(
-                        f"{platform.value}:{tracked_channel.native_id}: error guardando snapshot: {exc}"
-                    )
+                to_save[tracked_channel.id] = channel
 
+            saved = await save_snapshots(session, list(to_save.items()))
+            result.snapshots_created += saved.created
+            result.snapshots_updated += saved.updated
+            native_ids = {tc.id: tc.native_id for tc in group}
+            for tracked_id, detail in saved.errors:
+                result.errors.append(f"{platform.value}:{native_ids[tracked_id]}: error guardando snapshot: {detail}")
+
+            # Lo que falló al consultar va en una sola línea: puede ser un lote entero de 50.
+            failed = collector.failed_identifiers
+            if failed:
+                reasons = ", ".join(sorted({str(exc) for exc in collector.failures}))
+                result.errors.append(f"{platform.value}: {len(failed)} canales sin foto porque falló la consulta: {reasons}")
+            if collector.engagement_failures:
+                result.errors.append(
+                    f"{platform.value}: {collector.engagement_failures} canales con foto pero sin dato de interacción "
+                    "(falló la consulta de sus videos recientes)"
+                )
             for tc in group:
-                if tc.id not in matched_ids:
+                if tc.id not in to_save and tc.native_id not in failed:
                     result.errors.append(f"{platform.value}:{tc.native_id}: no devuelto por la API (¿borrado o renombrado?)")
+
+        if settings.SNAPSHOT_RETENTION_DAYS is not None:
+            result.snapshots_deleted = await delete_snapshots_older_than(session, settings.SNAPSHOT_RETENTION_DAYS)
+            logger.info("Retención de %s días: %s fotos borradas",
+                        settings.SNAPSHOT_RETENTION_DAYS, result.snapshots_deleted)
 
     return result

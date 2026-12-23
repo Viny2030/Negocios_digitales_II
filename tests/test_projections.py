@@ -18,12 +18,13 @@ from app.services.analytics.projections import (
 class _FakeSnapshot:
     """Doble liviano de ChannelMetricSnapshot: solo necesitamos sus atributos numéricos."""
 
-    def __init__(self, snapshot_date, followers, total_views, total_posts, normalized_er):
+    def __init__(self, snapshot_date, followers, total_views, total_posts, normalized_er, has_engagement=True):
         self.snapshot_date = snapshot_date
         self.followers = followers
         self.total_views = total_views
         self.total_posts = total_posts
         self.normalized_er = normalized_er
+        self.has_engagement = has_engagement
 
 
 def _weekly_snapshots(weeks: int, start_followers: int, weekly_growth: int) -> list[_FakeSnapshot]:

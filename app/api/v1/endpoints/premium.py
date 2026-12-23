@@ -111,7 +111,7 @@ async def channel_recommendations(
         platform=Platform(tracked.platform),
         followers=latest.followers,
         total_posts=latest.total_posts,
-        normalized_er=latest.normalized_er,
+        normalized_er=latest.normalized_er if latest.has_engagement else None,
         weekly_follower_trend=weekly_follower_trend,
     )
 

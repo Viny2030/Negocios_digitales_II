@@ -154,7 +154,9 @@ async def test_respaldo_avisa_dias_sin_foto_con_la_base_real(factory, outputs):
     async with factory() as session:
         tracked = await create_tracked(session, Platform.YOUTUBE, "UC_mock_hueco", "@hueco", None, None, None)
         for back in (0, 1, 2, 4, 5):  # falta el día de hace 3 días
-            session.add(ChannelMetricSnapshot(tracked_channel_id=tracked.id, snapshot_date=today - timedelta(days=back)))
+            session.add(ChannelMetricSnapshot(
+                tracked_channel_id=tracked.id, snapshot_date=today - timedelta(days=back), normalized_er=2.0,
+            ))
         await session.commit()
 
     assert await lc.run(only_if_missing=True) == lc.EXIT_OK

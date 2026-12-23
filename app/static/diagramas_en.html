@@ -131,7 +131,7 @@ sequenceDiagram
     O-&gt;&gt;Y: search() returns _mock_results(), seeded by query
   else Real credentials
     O-&gt;&gt;Y: search(query, limit)
-    Y-&gt;&gt;G: search.list type=channel · 100 units
+    Y-&gt;&gt;G: search.list type=channel · 100 calls per day
     G--&gt;&gt;Y: channel IDs
     Y-&gt;&gt;G: channels.list snippet,statistics · batches of 50 · 1 u per batch
     Y-&gt;&gt;G: playlistItems.list of UU... · 1 u per channel
