@@ -177,6 +177,7 @@
   /* Acento propio por pestaña — mismo criterio que los card-accent de abajo. */
   nav.tabs button[data-tab="canales"].active { border-bottom-color: var(--accent-aqua); }
   nav.tabs button[data-tab="tematicas"].active { border-bottom-color: var(--accent-magenta); }
+  nav.tabs button[data-tab="causalidad"].active { border-bottom-color: var(--accent-violet); }
   nav.tabs button[data-tab="benchmarks"].active { border-bottom-color: var(--accent-yellow); }
   nav.tabs button[data-tab="catalogo"].active { border-bottom-color: var(--accent-violet); }
   nav.tabs button[data-tab="actualizacion"].active { border-bottom-color: var(--accent-aqua); }
@@ -402,6 +403,7 @@
     <button data-tab="categorias">Por categoría</button>
     <button data-tab="tematicas">Por temática</button>
     <button data-tab="audiencia">Audiencia</button>
+    <button data-tab="causalidad">Causalidad</button>
     <button data-tab="benchmarks">Métricas del medio</button>
     <button data-tab="catalogo">Catálogo</button>
     <button data-tab="actualizacion">Actualización</button>
@@ -565,6 +567,24 @@
         <button type="submit" id="audience-btn">Revisar audiencia</button>
       </form>
       <div id="audience-result"><p class="empty-note">Escribí un tema para revisar sus canales.</p></div>
+    </div>
+  </section>
+
+  <section id="tab-causalidad" class="tab-panel">
+    <div class="card card-accent violet">
+      <div class="filter-row" style="justify-content:space-between;">
+        <h3 style="margin:0;" id="causal-title"></h3>
+        <div class="inline-actions">
+          <button type="button" class="ghost" data-causal-lang="es">Español</button>
+          <button type="button" class="ghost" data-causal-lang="en">English</button>
+        </div>
+      </div>
+      <p class="card-sub" id="causal-sub"></p>
+      <div id="causal-status" role="status"></div>
+      <div id="causal-progress"></div>
+    </div>
+    <div class="card">
+      <iframe id="causal-frame" style="display:block;width:100%;min-height:400px;border:0;border-radius:8px;"></iframe>
     </div>
   </section>
 
@@ -2779,6 +2799,135 @@
   }
 
   // ---------------------------------------------------------------------
+  // Causalidad: avance de semanas (API) y página del grafo (/guia/causal), en español o inglés
+  // ---------------------------------------------------------------------
+  const CAUSAL_TEXT = {
+    es: {
+      locale: "es-AR", page: "/guia/causal", frame: "Grafo causal y supuestos",
+      title: "¿Publicar más hace crecer las vistas?",
+      sub: "Avance de los datos necesarios para responderlo. Lee solo la base: no gasta cuota de YouTube.",
+      loading: "Cargando…", error: "No se pudo cargar el avance: ",
+      usable: "Semanas útiles", of: "de", missing: "Semanas que faltan", expected: "Se llegaría al mínimo",
+      expectedNote: "si no se pierde ninguna semana", channels: "Canales en el panel",
+      none: "Todavía no se informa ningún efecto: con pocas semanas el resultado no sería confiable.",
+      ready: "Ya hay semanas suficientes. El resultado se publica acá después de las pruebas de refutación.",
+      week: "Semana del", withData: "Canales con dato", state: "Estado", yes: "Útil", no: "No alcanza",
+      empty: "Todavía no hay ninguna semana cerrada.", stale: "Días que no se usan, porque repiten las vistas del anterior",
+      discarded: "Semanas de canal descartadas",
+      reasons: { missing_photo: "sin foto al principio o al final", small_channel: "menos de 1.000 vistas",
+        fewer_videos: "bajó la cantidad de videos", fewer_views: "bajaron las vistas" },
+    },
+    en: {
+      locale: "en-GB", page: "/guia/en/causal", frame: "Causal graph and assumptions",
+      title: "Does posting more make views grow?",
+      sub: "Progress of the data needed to answer it. It only reads the database: no YouTube quota is used.",
+      loading: "Loading…", error: "Could not load the progress: ",
+      usable: "Usable weeks", of: "of", missing: "Weeks still needed", expected: "Minimum would be reached",
+      expectedNote: "if no week is lost", channels: "Channels in the panel",
+      none: "No effect is reported yet: with few weeks the result would not be reliable.",
+      ready: "There are enough weeks. The result is published here after the refutation tests.",
+      week: "Week of", withData: "Channels with data", state: "Status", yes: "Usable", no: "Not enough",
+      empty: "No week has been completed yet.", stale: "Days not used, because they repeat the previous day's views",
+      discarded: "Channel-weeks discarded",
+      reasons: { missing_photo: "no snapshot at the start or the end", small_channel: "fewer than 1,000 views",
+        fewer_videos: "number of videos went down", fewer_views: "views went down" },
+    },
+  };
+  const causalState = { lang: "es", data: null, opened: false };
+
+  function causalTheme() {
+    return document.documentElement.getAttribute("data-theme") ||
+      (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  }
+
+  function fitCausal() {
+    const frame = document.getElementById("causal-frame");
+    const main = frame.contentDocument && frame.contentDocument.querySelector("main");
+    if (main && main.offsetHeight > 0) frame.style.height = `${main.offsetHeight}px`;
+  }
+
+  function prepareCausalFrame() {
+    const doc = document.getElementById("causal-frame").contentDocument;
+    const main = doc && doc.querySelector("main");
+    if (!main) return;
+    const style = doc.createElement("style");
+    style.textContent = "html { overflow: hidden; } nav.top, h1 { display: none; } main { padding: 8px 4px; max-width: none; }";
+    doc.head.appendChild(style);
+    new ResizeObserver(fitCausal).observe(main);
+    // Además del observador, que no corre con la ventana oculta: los grafos se dibujan después de cargar.
+    new MutationObserver(fitCausal).observe(main, { childList: true, subtree: true, attributes: true });
+    fitCausal();
+  }
+
+  function renderCausal() {
+    const t = CAUSAL_TEXT[causalState.lang];
+    const tab = document.getElementById("tab-causalidad");
+    tab.lang = causalState.lang;
+    document.getElementById("causal-title").textContent = t.title;
+    document.getElementById("causal-sub").textContent = t.sub;
+    tab.querySelectorAll("[data-causal-lang]").forEach(btn => {
+      const on = btn.getAttribute("data-causal-lang") === causalState.lang;
+      btn.classList.toggle("accent-violet", on);
+      btn.setAttribute("aria-pressed", String(on));
+    });
+    // El tema va en la dirección porque los grafos se dibujan una sola vez, al cargar.
+    const frame = document.getElementById("causal-frame");
+    frame.title = t.frame;
+    const src = `${t.page}?theme=${causalTheme()}`;
+    if (frame.getAttribute("src") !== src) frame.setAttribute("src", src);
+
+    const data = causalState.data;
+    const progress = document.getElementById("causal-progress");
+    if (!data) { progress.innerHTML = ""; return; }
+    const int = n => n.toLocaleString(t.locale);
+    const day = iso => new Date(`${iso}T12:00:00`).toLocaleDateString(t.locale, { day: "2-digit", month: "2-digit", year: "numeric" });
+    const tile = (label, value, note = "") => `<div class="stat-tile"><div class="stat-label">${label}</div>
+      <div class="stat-value">${value}</div>${note ? `<div class="stat-label" style="margin-top:4px;">${note}</div>` : ""}</div>`;
+    const reasons = Object.entries(data.excluded).map(([key, n]) => `${t.reasons[key]}: ${int(n)}`).join(" · ");
+    progress.innerHTML = `
+      <div class="kpi-row" style="margin-bottom:14px;">
+        ${tile(t.usable, `${data.usable_weeks} ${t.of} ${data.min_weeks}`)}
+        ${tile(t.missing, data.missing_weeks)}
+        ${data.expected_date ? tile(t.expected, day(data.expected_date), t.expectedNote) : ""}
+        ${tile(t.channels, int(data.channels))}
+      </div>
+      <p>${data.missing_weeks ? t.none : t.ready}</p>
+      ${data.weeks.length ? `<div style="overflow-x:auto;"><table class="data-table">
+        <thead><tr><th>${t.week}</th><th style="text-align:right;">${t.withData}</th><th>${t.state}</th></tr></thead>
+        <tbody>${data.weeks.map(w => `<tr><td>${day(w.start)}</td><td class="num">${int(w.channels)}</td>
+          <td>${statusBadge(w.usable ? "within" : "below", w.usable ? t.yes : t.no)}</td></tr>`).join("")}</tbody>
+      </table></div>` : `<p class="empty-note">${t.empty}</p>`}
+      ${data.stale_days.length ? `<p class="card-sub" style="margin-top:12px;">${t.stale}: ${data.stale_days.map(day).join(", ")}.</p>` : ""}
+      <p class="card-sub">${t.discarded}: ${reasons}.</p>`;
+  }
+
+  async function loadCausal() {
+    causalState.opened = true;
+    const status = document.getElementById("causal-status");
+    status.textContent = CAUSAL_TEXT[causalState.lang].loading;
+    renderCausal();
+    try {
+      causalState.data = await fetchJSON(`${API}/causal/status`);
+      status.textContent = "";
+    } catch (e) {
+      causalState.data = null;
+      status.innerHTML = `<span style="color:var(--status-critical)">${CAUSAL_TEXT[causalState.lang].error}${escapeHtml(e.message)}</span>`;
+    }
+    renderCausal();
+  }
+
+  function initCausalTab() {
+    document.getElementById("causal-frame").addEventListener("load", prepareCausalFrame);
+    document.querySelector('nav.tabs button[data-tab="causalidad"]').addEventListener("click", loadCausal);
+    document.querySelectorAll("[data-causal-lang]").forEach(btn => btn.addEventListener("click", () => {
+      causalState.lang = btn.getAttribute("data-causal-lang");
+      if (causalState.data) renderCausal(); else loadCausal();
+    }));
+    new MutationObserver(() => { if (causalState.opened) renderCausal(); })
+      .observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  }
+
+  // ---------------------------------------------------------------------
   // Init
   // ---------------------------------------------------------------------
   function initTabs() {
@@ -2836,6 +2985,7 @@
   initStockTab();
   initAuthTab();
   initManualTab();
+  initCausalTab();
   // Antes de las primeras consultas: en producción piden sesión.
   state.token = localStorage.getItem("cac_token");
   loadBenchmarks();

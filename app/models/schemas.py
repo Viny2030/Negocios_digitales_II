@@ -632,3 +632,29 @@ class ChannelRecommendationResponse(BaseModel):
     meta: ExecutionMeta
     tracked_channel_id: int
     recommendations: list[RecommendationItem]
+
+
+class CausalWeek(BaseModel):
+    start: date = Field(description="Lunes de la semana")
+    channels: int = Field(description="Canales con dato esa semana")
+    usable: bool
+
+
+class CausalExclusions(BaseModel):
+    """Semanas de canal descartadas, por motivo."""
+
+    missing_photo: int
+    small_channel: int
+    fewer_videos: int
+    fewer_views: int
+
+
+class CausalStatusResponse(BaseModel):
+    min_weeks: int
+    usable_weeks: int
+    missing_weeks: int
+    expected_date: date | None = Field(description="Cuándo se llegaría al mínimo sin perder semanas")
+    channels: int
+    weeks: list[CausalWeek]
+    stale_days: list[date]
+    excluded: CausalExclusions

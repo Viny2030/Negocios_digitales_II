@@ -54,7 +54,7 @@ def test_hueco_largo_deja_las_dos_semanas_sin_dato():
     gap = [SUNDAY + timedelta(days=d) for d in (6, 7, 8)]
     panel = build_weekly_panel(photos[~photos["day"].isin(gap)])
     assert np.isnan(panel.views[:, :2]).all() and np.isfinite(panel.views[:, 2]).all()
-    assert panel.excluded["sin foto en un extremo"] == 60
+    assert panel.excluded["missing_photo"] == 60
 
 
 def test_domingo_en_que_youtube_no_actualizo():
@@ -77,7 +77,7 @@ def test_descarta_bajas_y_canales_chicos():
     assert np.isnan(panel.posts[[0, 1], 1]).all() and np.isfinite(panel.posts[[0, 1]][:, [0, 2]]).all()
     assert np.isnan(panel.views[2]).all()
     assert panel.excluded == {
-        "sin foto en un extremo": 0, "menos de 1.000 vistas": 3, "bajó la cantidad de videos": 1, "bajaron las vistas": 1,
+        "missing_photo": 0, "small_channel": 3, "fewer_videos": 1, "fewer_views": 1,
     }
 
 
@@ -94,6 +94,7 @@ def test_no_usa_fotos_anteriores_al_cambio_de_conteo_ni_semanas_sin_cerrar():
     assert panel.weeks[0] == PANEL_START
     assert len(panel.weeks) == 3  # 25 días desde el comienzo: tres semanas cerradas
     assert panel.missing_weeks == 12  # con 30 canales ninguna semana alcanza
+    assert panel.expected_date == PANEL_START + timedelta(weeks=15, days=-1)
     empty = build_weekly_panel(_steady().iloc[:0])
     assert empty.weeks == [] and empty.usable_weeks == 0
 
