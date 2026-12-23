@@ -2,12 +2,12 @@
 Fallas de la foto diaria: errores pasajeros de YouTube, interacción que no se pudo medir, errores de
 base y retención. YouTube se simula con `httpx.MockTransport` (sin red ni cuota).
 """
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 import httpx
 import pytest
 import pytest_asyncio
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 import app.db.session as db_session
@@ -235,9 +235,10 @@ async def test_usuario_sin_cuota_recibe_429_y_no_una_lista_vacia(youtube, monkey
     assert youtube.calls == []
 
 
-async def test_respaldo_completa_una_foto_sin_interaccion(youtube, db, monkeypatch):
-    """`--solo-si-falta` no da por hecha una foto a la que le falta la interacción."""
-    import scripts.levantar_canales as lc
+@pytest.fixture
+def lc(youtube, db, monkeypatch):
+    """`scripts.levantar_canales` con la configuración real simulada."""
+    import scripts.levantar_canales as module
 
     async def nada():
         return None
@@ -246,6 +247,11 @@ async def test_respaldo_completa_una_foto_sin_interaccion(youtube, db, monkeypat
     monkeypatch.setattr(youtube_module.settings, "USE_MOCK_DATA_IF_NO_CREDENTIALS", False)
     for name in ("RESUMEN_PATH", "GITHUB_STEP_SUMMARY", "GITHUB_OUTPUT"):
         monkeypatch.delenv(name, raising=False)
+    return module
+
+
+async def test_respaldo_completa_una_foto_sin_interaccion(youtube, db, lc):
+    """`--solo-si-falta` no da por hecha una foto a la que le falta la interacción."""
     await track(db, ids(3))
     youtube.fail = lambda e, p: QUOTA_403 if e == "playlistItems" else None
     assert await lc.run() == lc.EXIT_OK
@@ -255,3 +261,24 @@ async def test_respaldo_completa_una_foto_sin_interaccion(youtube, db, monkeypat
     youtube.calls.clear()
     assert await lc.run(only_if_missing=True) == lc.EXIT_OK
     assert youtube.calls == []
+
+
+@pytest.mark.parametrize(("hours_ago", "taken"), [(4.6, False), (13.7, False), (18, True)])
+async def test_respaldo_demorado_no_copia_la_foto_de_anoche(youtube, db, lc, hours_ago, taken):
+    """GitHub arrancó el respaldo de las 22:53 UTC a las 00:34: la fecha es otra, pero los datos son los mismos."""
+    async def count():
+        async with db() as session:
+            return (await session.execute(select(func.count()).select_from(ChannelMetricSnapshot))).scalar_one()
+
+    await track(db, ids(3))
+    assert await lc.run() == lc.EXIT_OK
+    async with db() as session:
+        await session.execute(update(ChannelMetricSnapshot).values(
+            snapshot_date=date.today() - timedelta(days=1), fetched_at=datetime.utcnow() - timedelta(hours=hours_ago),
+        ))
+        await session.commit()
+    youtube.calls.clear()
+    assert await lc.run(only_if_missing=True) == lc.EXIT_OK
+    assert (await count(), bool(youtube.calls)) == ((6, True) if taken else (3, False))
+    assert await lc.run() == lc.EXIT_OK  # el principal la toma siempre
+    assert await count() == 6

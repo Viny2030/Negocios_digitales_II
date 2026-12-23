@@ -340,7 +340,8 @@ periódico (semanal por default):
    `scripts/levantar_canales.py` en el runner todos los días a las 13:17 UTC
    (10:17 Argentina) y `levantamiento-canales-respaldo.yml` vuelve a mirar a
    las 17:47, 20:29 y 22:53 UTC por si el principal falló (sin gastar cuota
-   si la foto ya está). Cada corrida revisa los últimos 7 días y el mail
+   si la foto ya está, ni si arrancan demorados y la última tiene menos de
+   16 horas). Cada corrida revisa los últimos 7 días y el mail
    avisa si alguno quedó sin foto; la base viaja entre corridas
    como artifact cifrado y se baja a la PC con `scripts/descargar_base.ps1`.
    Los canales nuevos también los suma GitHub Actions:
