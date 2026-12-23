@@ -37,6 +37,16 @@ class QuotaExceededError(ChannelAnalyticsError):
         )
 
 
+class QuotaReservedError(QuotaExceededError):
+    """Un pedido de usuario llegó al tope que protege la cuota de la foto diaria (ver `core/quota.py`)."""
+
+    def __init__(self, detail: str):
+        self.platform = "youtube"
+        ChannelAnalyticsError.__init__(
+            self, f"{detail}. Se renueva a medianoche de California.", status.HTTP_429_TOO_MANY_REQUESTS,
+        )
+
+
 class InsufficientDataError(ChannelAnalyticsError):
     """No hay suficientes registros para calcular una métrica estadística."""
 

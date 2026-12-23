@@ -2,7 +2,7 @@
 Adaptador YouTube — YouTube Data API v3.
 
 Estrategia de dos llamadas para minimizar el consumo de cuota:
-  1. `search.list` (type=channel)  -> 100 unidades, resuelve IDs de canal
+  1. `search.list` (type=channel)  -> cupo propio de 100 llamadas por día, resuelve IDs de canal
      que matchean la query.
   2. `channels.list` (hasta 50 IDs por llamada) -> 1 unidad, trae
      snippet + statistics de esos IDs en batch.
@@ -14,10 +14,12 @@ y cientos de miles de lecturas de canal.
 """
 import asyncio
 import logging
+import random
 from collections import Counter
 
 import httpx
 
+from app.core import quota
 from app.core.config import get_settings
 from app.core.exceptions import PlatformAPIError, QuotaExceededError
 from app.models.domain import Platform
@@ -54,6 +56,9 @@ DISCOVER_CATEGORY_LABELS: dict[str, str] = {
 DISCOVER_CATEGORY_IDS: list[str] = list(DISCOVER_CATEGORY_LABELS)
 
 
+_MAX_FAILED_CALLS = 5
+
+
 class YouTubeCollector(BaseCollector):
     platform = Platform.YOUTUBE
 
@@ -61,6 +66,7 @@ class YouTubeCollector(BaseCollector):
         super().__init__()
         self.api_key = settings.YOUTUBE_API_KEY
         self.base_url = settings.YOUTUBE_API_BASE_URL
+        self._failed_in_a_row = 0
 
     async def is_configured(self) -> bool:
         return bool(self.api_key)
@@ -88,6 +94,9 @@ class YouTubeCollector(BaseCollector):
         @handles. Los IDs se piden en un único `channels.list` en lote
         (hasta 50, 1 unidad de cuota); `forHandle` solo acepta un valor por
         llamada, así que los handles se resuelven uno por uno.
+
+        Si falla un lote, los demás se devuelven igual: los canales del lote
+        perdido quedan en `failed_identifiers`. Solo falla si no llegó ninguno.
         """
         if not await self.is_configured():
             if settings.USE_MOCK_DATA_IF_NO_CREDENTIALS:
@@ -100,18 +109,24 @@ class YouTubeCollector(BaseCollector):
         async with httpx.AsyncClient(timeout=settings.HTTP_TIMEOUT_SECONDS) as client:
             results: list[RawChannelData] = []
             if raw_ids:
-                results.extend(await self._fetch_channels_batch(client, raw_ids))
+                results.extend(await self._fetch_channels_batch(client, raw_ids, tolerant=True))
             handle_items: list[RawChannelData] = []
             for handle in handles:
                 params = {"part": "snippet,statistics", "forHandle": handle.lstrip("@"), "key": self.api_key}
-                resp = await client.get(f"{self.base_url}/channels", params=params)
-                self._raise_for_status(resp)
+                try:
+                    resp = await self._get(client, "channels", params)
+                    self._raise_for_status(resp)
+                except (PlatformAPIError, QuotaExceededError) as exc:
+                    self._record_failure([handle], exc)
+                    continue
                 items = resp.json().get("items", [])
                 if items:
                     handle_items.append(items[0])
             # Los resueltos por ID ya traen el engagement (ver _fetch_channels_batch).
             await self._attach_recent_engagement(client, handle_items)
             results.extend(handle_items)
+            if not results and self.failures:
+                raise self.failures[0]
             return results
 
     async def discover(self, limit: int, region_codes: list[str] | None = None) -> list[RawChannelData]:
@@ -127,7 +142,7 @@ class YouTubeCollector(BaseCollector):
         categorías/regiones) y trae sus estadísticas en lote.
 
         Mucho más barato en cuota que buscar tema por tema con `search.list`
-        (100 unidades/llamada): `videos.list` cuesta 1 unidad/llamada. El
+        (100 llamadas por día): `videos.list` cuesta 1 unidad/llamada. El
         caller (orchestrator) es quien ordena de mayor a menor por la
         métrica elegida y recorta a `limit`; acá se junta la mayor variedad
         posible de candidatos (no hay un tope artificial propio).
@@ -142,6 +157,7 @@ class YouTubeCollector(BaseCollector):
         regions = region_codes or settings.DISCOVER_REGION_CODES
         async with httpx.AsyncClient(timeout=settings.HTTP_TIMEOUT_SECONDS) as client:
             by_category = await self._discover_trending_channel_ids_by_category(client, regions)
+            self._raise_if_user_got_nothing(by_category)
             all_ids: list[str] = []
             seen: set[str] = set()
             for ids in by_category.values():
@@ -175,6 +191,7 @@ class YouTubeCollector(BaseCollector):
         regions = region_codes or settings.DISCOVER_REGION_CODES
         async with httpx.AsyncClient(timeout=settings.HTTP_TIMEOUT_SECONDS) as client:
             by_category_ids = await self._discover_trending_channel_ids_by_category(client, regions)
+            self._raise_if_user_got_nothing(by_category_ids)
             results: dict[str, list[RawChannelData]] = {}
             for category_id, channel_ids in by_category_ids.items():
                 results[category_id] = await self._fetch_channels_batch(client, channel_ids, with_engagement=False)
@@ -227,9 +244,16 @@ class YouTubeCollector(BaseCollector):
             }
             if page_token:
                 params["pageToken"] = page_token
-            async with semaphore:
-                resp = await client.get(f"{self.base_url}/videos", params=params)
-            if resp.status_code == 403 and "quota" in resp.text.lower():
+            try:
+                async with semaphore:
+                    resp = await self._get(client, "videos", params)
+            except QuotaExceededError as exc:  # tope de los usuarios (ver core/quota.py)
+                quota_exceeded = True
+                self.failures.append(exc)
+                return None
+            except PlatformAPIError:
+                return None
+            if self._is_daily_quota_error(resp):
                 # Sin cuota para seguir: se corta acá, se devuelve lo ya juntado.
                 quota_exceeded = True
                 return None
@@ -286,7 +310,7 @@ class YouTubeCollector(BaseCollector):
             }
             if page_token:
                 params["pageToken"] = page_token
-            resp = await client.get(f"{self.base_url}/search", params=params)
+            resp = await self._get(client, "search", params)
             self._raise_for_status(resp)
             data = resp.json()
 
@@ -314,6 +338,7 @@ class YouTubeCollector(BaseCollector):
 
     async def _fetch_channels_batch(
         self, client: httpx.AsyncClient, channel_ids: list[str], with_engagement: bool = True,
+        tolerant: bool = False,
     ) -> list[RawChannelData]:
         results: list[RawChannelData] = []
         # channels.list acepta hasta 50 IDs separados por coma en una sola llamada.
@@ -324,8 +349,17 @@ class YouTubeCollector(BaseCollector):
                 "id": ",".join(batch),
                 "key": self.api_key,
             }
-            resp = await client.get(f"{self.base_url}/channels", params=params)
-            self._raise_for_status(resp)
+            try:
+                resp = await self._get(client, "channels", params)
+                self._raise_for_status(resp)
+            except (PlatformAPIError, QuotaExceededError) as exc:
+                if not tolerant:
+                    raise
+                if isinstance(exc, QuotaExceededError):
+                    self._record_failure(channel_ids[i:], exc)  # sin cuota, los demás lotes también fallarían
+                    break
+                self._record_failure(batch, exc)
+                continue
             data = resp.json()
             results.extend(data.get("items", []))
         if with_engagement:
@@ -366,10 +400,10 @@ class YouTubeCollector(BaseCollector):
         todos los videos juntos van por `videos.list` en lotes de 50 (1 unidad
         por lote).
 
-        Tolerante a fallos: si se agota la cuota o falla la API a mitad de
-        camino, los canales quedan SIN `_recent_engagement` (NER "no
-        disponible") pero el resto de sus métricas se guarda igual -- el
-        snapshot diario no se pierde por esto.
+        Tolerante a fallos: un canal cuya consulta falla queda SIN
+        `_recent_engagement` (NER "no disponible") y los demás conservan el
+        suyo. Si se agota la cuota se dejan de pedir los que faltan. Cuántos
+        quedaron sin dato se suma en `engagement_failures`.
         """
         n = settings.YOUTUBE_ENGAGEMENT_RECENT_VIDEOS
         channel_ids = [c for c in dict.fromkeys(channel_ids) if c.startswith("UC")]
@@ -377,44 +411,60 @@ class YouTubeCollector(BaseCollector):
             return {}
 
         semaphore = asyncio.Semaphore(settings.HTTP_MAX_CONCURRENT_REQUESTS)
+        out_of_quota = False
+        first_error: Exception | None = None
 
-        async def recent_video_ids(channel_id: str) -> list[str]:
-            if not channel_id.startswith("UC"):
-                return []
-            params = {
-                "part": "contentDetails",
-                "playlistId": "UU" + channel_id[2:],
-                "maxResults": n,
-                "key": self.api_key,
-            }
+        async def tolerant_get(endpoint: str, params: dict) -> httpx.Response | None:
+            """La respuesta, o None si la llamada falló (y no se sigue si se agotó la cuota)."""
+            nonlocal out_of_quota, first_error
             async with semaphore:
-                resp = await client.get(f"{self.base_url}/playlistItems", params=params)
+                if out_of_quota:
+                    return None
+                try:
+                    resp = await self._get(client, endpoint, {**params, "key": self.api_key})
+                    if resp.status_code != 404:
+                        self._raise_for_status(resp)
+                    return resp
+                except (PlatformAPIError, QuotaExceededError) as exc:
+                    out_of_quota = out_of_quota or isinstance(exc, QuotaExceededError)
+                    first_error = first_error or exc
+                    return None
+
+        async def recent_video_ids(channel_id: str) -> list[str] | None:
+            resp = await tolerant_get(
+                "playlistItems",
+                {"part": "contentDetails", "playlistId": "UU" + channel_id[2:], "maxResults": n},
+            )
+            if resp is None:
+                return None
             if resp.status_code == 404:
                 return []  # canal sin videos públicos
-            self._raise_for_status(resp)
             return [
                 item["contentDetails"]["videoId"]
                 for item in resp.json().get("items", [])
                 if item.get("contentDetails", {}).get("videoId")
             ]
 
-        try:
-            ids_per_channel = await asyncio.gather(*(recent_video_ids(c) for c in channel_ids))
+        ids_per_channel = await asyncio.gather(*(recent_video_ids(c) for c in channel_ids))
 
-            all_ids = [video_id for ids in ids_per_channel for video_id in ids]
-            video_stats: dict[str, dict] = {}
-            for i in range(0, len(all_ids), 50):
-                params = {"part": "statistics", "id": ",".join(all_ids[i:i + 50]), "key": self.api_key}
-                resp = await client.get(f"{self.base_url}/videos", params=params)
-                self._raise_for_status(resp)
-                for item in resp.json().get("items", []):
-                    video_stats[item["id"]] = item.get("statistics", {})
-        except (PlatformAPIError, QuotaExceededError, httpx.HTTPError) as exc:
-            logger.warning("No se pudo muestrear el engagement de videos recientes: %s", exc)
-            return {}
+        all_ids = [video_id for ids in ids_per_channel for video_id in ids or []]
+        video_stats: dict[str, dict] = {}
+        lost_videos: set[str] = set()
+        for i in range(0, len(all_ids), 50):
+            batch = all_ids[i:i + 50]
+            resp = await tolerant_get("videos", {"part": "statistics", "id": ",".join(batch)})
+            if resp is None:
+                lost_videos.update(batch)
+                continue
+            for item in resp.json().get("items", []):
+                video_stats[item["id"]] = item.get("statistics", {})
 
         result: dict[str, dict] = {}
+        failed = 0
         for channel_id, ids in zip(channel_ids, ids_per_channel, strict=True):
+            if ids is None or not lost_videos.isdisjoint(ids):
+                failed += 1  # con una parte de los videos el NER no sería comparable
+                continue
             sampled = [video_stats[v] for v in ids if v in video_stats]
             if not sampled:
                 continue
@@ -425,16 +475,75 @@ class YouTubeCollector(BaseCollector):
                 "comments": sum(int(s.get("commentCount", 0) or 0) for s in sampled),
                 "view_counts": [int(s.get("viewCount", 0) or 0) for s in sampled],
             }
+        if failed:
+            self.engagement_failures += failed
+            logger.warning("Sin interacción de videos recientes en %s canales: %s", failed, first_error)
         return result
 
+    async def _get(self, client: httpx.AsyncClient, endpoint: str, params: dict) -> httpx.Response:
+        """
+        GET a la API con reintentos ante fallas pasajeras: errores de red, 5xx y límite por minuto.
+        Espera 1, 2, 4... segundos (`HTTP_RETRY_BASE_SECONDS`), con algo de azar para que las
+        llamadas en paralelo no reintenten juntas. La cuota diaria agotada no se reintenta.
+        Devuelve la última respuesta, aunque sea de error; si no hubo ninguna, `PlatformAPIError`.
+
+        Tras `_MAX_FAILED_CALLS` llamadas seguidas perdidas deja de consultar: con la API caída,
+        reintentar una por una las 2.000 llamadas de una foto superaría el límite del job.
+        """
+        if self._failed_in_a_row >= _MAX_FAILED_CALLS:
+            raise PlatformAPIError("youtube", f"no responde ({_MAX_FAILED_CALLS} consultas seguidas fallidas)")
+        for attempt in range(1, settings.HTTP_MAX_ATTEMPTS + 1):
+            quota.spend(endpoint)
+            last = attempt == settings.HTTP_MAX_ATTEMPTS
+            try:
+                resp = await client.get(f"{self.base_url}/{endpoint}", params=params)
+            except httpx.TransportError as exc:
+                if last:
+                    self._failed_in_a_row += 1
+                    raise PlatformAPIError("youtube", f"error de red ({type(exc).__name__})") from exc
+            else:
+                transient = self._is_transient(resp)
+                if last or not transient:
+                    self._failed_in_a_row = self._failed_in_a_row + 1 if transient else 0
+                    return resp
+            await asyncio.sleep(settings.HTTP_RETRY_BASE_SECONDS * 2 ** (attempt - 1) * random.uniform(0.75, 1.25))
+        raise AssertionError("inalcanzable")
+
+    @staticmethod
+    def _is_rate_limited(resp: httpx.Response) -> bool:
+        """Límite por minuto. También menciona "quota" en el texto, pero se pasa solo."""
+        if resp.status_code not in (403, 429):
+            return False
+        body = resp.text.lower()
+        if "quotaexceeded" in body or "dailylimitexceeded" in body or "per day" in body:
+            return False
+        return resp.status_code == 429 or "ratelimitexceeded" in body or "per minute" in body
+
+    @classmethod
+    def _is_transient(cls, resp: httpx.Response) -> bool:
+        return resp.status_code >= 500 or cls._is_rate_limited(resp)
+
+    @classmethod
+    def _is_daily_quota_error(cls, resp: httpx.Response) -> bool:
+        return resp.status_code in (403, 429) and "quota" in resp.text.lower() and not cls._is_rate_limited(resp)
+
+    def _record_failure(self, identifiers: list[str], exc: Exception) -> None:
+        self.failed_identifiers.update(identifiers)
+        self.failures.append(exc)
+
+    def _raise_if_user_got_nothing(self, by_category: dict[str, list[str]]) -> None:
+        """Sin cuota para un usuario, avisarlo (429) en vez de devolverle una lista vacía."""
+        if quota.is_user_request() and self.failures and not any(by_category.values()):
+            raise self.failures[0]
+
     def _raise_for_status(self, resp: httpx.Response) -> None:
+        if resp.status_code < 400:
+            return
+        if self._is_daily_quota_error(resp):
+            raise QuotaExceededError("youtube")
         if resp.status_code == 403:
-            body = resp.text.lower()
-            if "quota" in body:
-                raise QuotaExceededError("youtube")
             raise PlatformAPIError("youtube", f"Acceso denegado (403): {resp.text[:200]}")
-        if resp.status_code >= 400:
-            raise PlatformAPIError("youtube", f"HTTP {resp.status_code}: {resp.text[:200]}")
+        raise PlatformAPIError("youtube", f"HTTP {resp.status_code}: {resp.text[:200]}")
 
     # ------------------------------------------------------------------
     # Modo mock (sin credenciales)

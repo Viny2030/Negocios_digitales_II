@@ -118,11 +118,19 @@ class ChannelMetricSnapshot(Base):
     total_posts: Mapped[int] = mapped_column(BigInteger, default=0)
     raw_interactions: Mapped[int] = mapped_column(BigInteger, default=0)
     normalized_er: Mapped[float] = mapped_column(Float, default=0.0)
+    # YouTube: videos recientes con los que se midió la interacción. None = no se pudo medir (o la
+    # foto es anterior a esta columna): ver `has_engagement`.
+    engagement_videos_sampled: Mapped[int | None] = mapped_column(Integer, nullable=True)
     tier: Mapped[str] = mapped_column(String(20), default="nano")
 
     fetched_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
 
     tracked_channel: Mapped["TrackedChannel"] = relationship(back_populates="snapshots")
+
+    @property
+    def has_engagement(self) -> bool:
+        """False si `normalized_er` es un 0 que en realidad significa "sin dato"."""
+        return bool(self.engagement_videos_sampled or self.normalized_er or self.raw_interactions)
 
 
 class User(Base):

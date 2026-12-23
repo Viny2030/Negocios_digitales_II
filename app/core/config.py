@@ -58,14 +58,16 @@ class Settings(BaseSettings):
     # no protege nada, solo esconde que en la práctica el CORS queda
     # abierto. Antes de un deploy público, poner acá los dominios reales
     # (separados por coma): `CORS_ALLOWED_ORIGINS=https://tu-dashboard.com`.
-    CORS_ALLOWED_ORIGINS: list[str] = Field(default_factory=lambda: ["*"])
+    # El `| str` hace falta: con `list[str]` solo, pydantic-settings intenta leer la variable de
+    # entorno como JSON y la app no arranca con el formato separado por comas.
+    CORS_ALLOWED_ORIGINS: list[str] | str = Field(default_factory=lambda: ["*"])
 
-    @field_validator("CORS_ALLOWED_ORIGINS", mode="before")
+    @field_validator("CORS_ALLOWED_ORIGINS", "DISCOVER_REGION_CODES", mode="before")
     @classmethod
-    def _split_cors_origins(cls, value):
+    def _split_comma_separated(cls, value):
         """Acepta tanto una lista JSON como una cadena separada por comas en `.env`."""
         if isinstance(value, str):
-            return [origin.strip() for origin in value.split(",") if origin.strip()]
+            return [item.strip() for item in value.split(",") if item.strip()]
         return value
 
     # --- YouTube Data API v3 ---
@@ -73,6 +75,14 @@ class Settings(BaseSettings):
     YOUTUBE_API_BASE_URL: str = "https://www.googleapis.com/youtube/v3"
     # Cuota diaria estándar del proyecto (10.000 unidades/día)
     YOUTUBE_DAILY_QUOTA_UNITS: int = 10_000
+    # `search.list` tiene un cupo aparte desde el 01/06/2026: 100 llamadas por día.
+    YOUTUBE_DAILY_SEARCH_CALLS: int = Field(default=100, ge=0)
+    # Unidades que los pedidos de usuarios no pueden tocar. La foto de 2.000 canales usa unas 2.440
+    # y la búsqueda semanal, hasta unas 1.000 más (ver `app/core/quota.py`).
+    YOUTUBE_RESERVED_UNITS: int = Field(default=4_000, ge=0)
+    # Tope por usuario y por día.
+    USER_DAILY_QUOTA_UNITS: int = Field(default=1_500, ge=0)
+    USER_DAILY_SEARCH_CALLS: int = Field(default=20, ge=0)
     # Engagement de YouTube: la API ya NO devuelve `commentCount` a nivel canal
     # (ni likes agregados), así que el NER se calcula sobre los últimos N videos
     # subidos de cada canal: (likes + comentarios) / vistas de esos videos.
@@ -94,6 +104,10 @@ class Settings(BaseSettings):
     # --- HTTP client ---
     HTTP_TIMEOUT_SECONDS: float = 15.0
     HTTP_MAX_CONCURRENT_REQUESTS: int = 10
+    # Intentos por llamada a YouTube ante fallas pasajeras (red, 5xx, límite por minuto). La espera
+    # se duplica en cada intento.
+    HTTP_MAX_ATTEMPTS: int = Field(default=4, ge=1, le=8)
+    HTTP_RETRY_BASE_SECONDS: float = Field(default=1.0, ge=0)
 
     # --- Límites de negocio (ver matriz de límites) ---
     DEFAULT_SEARCH_LIMIT: int = 25
@@ -121,6 +135,11 @@ class Settings(BaseSettings):
         if value.startswith("postgresql://"):
             return "postgresql+asyncpg://" + value[len("postgresql://"):]
         return value
+
+    # Días que se conservan las fotos. None = todas. Con un valor, cada foto diaria BORRA las más
+    # viejas y no se pueden recuperar. Ver docs/politicas_youtube.md: sin autorización de Google,
+    # YouTube permite guardar estadísticas públicas hasta 30 días; con autorización, 36 meses.
+    SNAPSHOT_RETENTION_DAYS: int | None = Field(default=None, ge=1)
 
     # --- Worker de seguimiento (dim_channels / fact_channel_metrics_daily) ---
     ENABLE_SCHEDULER: bool = True
@@ -164,7 +183,7 @@ class Settings(BaseSettings):
     # `len(DISCOVER_CATEGORY_IDS) * DISCOVER_PAGES_PER_REGION_CATEGORY`
     # llamadas a `videos.list` (1 unidad de cuota c/u) — barato incluso con
     # varias regiones.
-    DISCOVER_REGION_CODES: list[str] = Field(default_factory=_default_discover_regions)
+    DISCOVER_REGION_CODES: list[str] | str = Field(default_factory=_default_discover_regions)
     # Páginas de `videos.list chart=mostPopular` a recorrer por combinación
     # región+categoría (maxResults=50/página, tope real de YouTube ronda los
     # ~200 videos por trending). Subir esto junta más canales por corrida a
@@ -197,6 +216,9 @@ class Settings(BaseSettings):
     # suscripciones. Poner en `True` (en `.env`) para exigir de verdad un
     # plan activo en esos endpoints (p. ej. para una demo/entrega formal).
     REQUIRE_SUBSCRIPTION: bool = False
+    # Exige sesión iniciada (con cualquier plan) en esos mismos endpoints aunque
+    # REQUIRE_SUBSCRIPTION sea false. Sin definir: true en producción, false en desarrollo.
+    REQUIRE_LOGIN: bool | None = None
     # Plan 'unica': cada crédito abre una "ventana de reporte" de estas horas
     # durante la cual todas las consultas de estadística son libres (un
     # reporte = una sesión de análisis, no una sola llamada a la API). El
@@ -215,6 +237,8 @@ class Settings(BaseSettings):
             self.APP_ENV = "production" if on_railway else "development"
         if self.APP_ENV == "production" and "USE_MOCK_DATA_IF_NO_CREDENTIALS" not in self.model_fields_set:
             self.USE_MOCK_DATA_IF_NO_CREDENTIALS = False
+        if self.REQUIRE_LOGIN is None:
+            self.REQUIRE_LOGIN = self.APP_ENV == "production"
         return self
 
     @property

@@ -14,6 +14,7 @@ import pytest
 
 import app.services.collectors.tiktok as tiktok_module
 import app.services.collectors.youtube as youtube_module
+from app.core import quota
 from app.core.rate_limit import auth_limiter
 
 
@@ -23,6 +24,17 @@ def force_mock_mode(monkeypatch):
     monkeypatch.setattr(youtube_module.settings, "YOUTUBE_API_KEY", None)
     monkeypatch.setattr(tiktok_module.settings, "TIKTOK_CLIENT_KEY", None)
     monkeypatch.setattr(tiktok_module.settings, "TIKTOK_CLIENT_SECRET", None)
+
+
+@pytest.fixture(autouse=True)
+def sin_esperas_ni_cuota_previa(monkeypatch):
+    """Los reintentos no esperan, y la cuenta de cuota de usuarios empieza en cero."""
+    monkeypatch.setattr(youtube_module.settings, "HTTP_RETRY_BASE_SECONDS", 0)
+    quota.reset()
+    token = quota._caller.set(None)
+    yield
+    quota._caller.reset(token)
+    quota.reset()
 
 
 @pytest.fixture(autouse=True)

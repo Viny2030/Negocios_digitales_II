@@ -20,7 +20,7 @@ def recommend_for_channel(
     platform: Platform,
     followers: int,
     total_posts: int,
-    normalized_er: float,
+    normalized_er: float | None,
     weekly_follower_trend: float | None = None,
 ) -> list[dict]:
     """
@@ -30,7 +30,8 @@ def recommend_for_channel(
     """
     recommendations: list[dict] = []
 
-    bench = compare_to_benchmark(platform, normalized_er)
+    # None = no se pudo medir la interacción: no se recomienda nada sobre ella.
+    bench = compare_to_benchmark(platform, normalized_er) if normalized_er is not None else None
     if bench is not None:
         if bench.status == "below":
             recommendations.append({
@@ -62,7 +63,7 @@ def recommend_for_channel(
                 ),
             })
 
-    if normalized_er < _LOW_ER_ABSOLUTE_THRESHOLD_PCT and total_posts > 0:
+    if normalized_er is not None and normalized_er < _LOW_ER_ABSOLUTE_THRESHOLD_PCT and total_posts > 0:
         recommendations.append({
             "metric": "raw_interactions",
             "priority": "media",

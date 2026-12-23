@@ -10,6 +10,7 @@ from app.core.config import get_settings
 from app.core.exceptions import InsufficientDataError, PlatformAPIError, UnsupportedPlatformError
 from app.models.domain import Platform
 from app.models.schemas import PlatformSummary, UnifiedChannel
+from app.services.analytics.audience_integrity import ner_available
 from app.services.analytics.benchmarks import compare_to_benchmark
 from app.services.analytics.normalizer import apply_recent_engagement, normalize_channels
 from app.services.collectors.base import BaseCollector
@@ -94,6 +95,12 @@ async def fetch_unified_channels(
     return dict(zip(resolved_platforms, results_per_platform, strict=True))
 
 
+def average_ner(channels: list[UnifiedChannel]) -> float:
+    """NER promedio de los canales en los que se pudo medir (0.0 si no se pudo en ninguno)."""
+    measured = [c.normalized_er for c in channels if ner_available(c)]
+    return sum(measured) / len(measured) if measured else 0.0
+
+
 def build_summary(channels_by_platform: dict[Platform, list[UnifiedChannel]]) -> list[PlatformSummary]:
     summaries: list[PlatformSummary] = []
     for platform, channels in channels_by_platform.items():
@@ -106,7 +113,7 @@ def build_summary(channels_by_platform: dict[Platform, list[UnifiedChannel]]) ->
 
         total_followers = sum(c.followers for c in channels)
         total_views = sum(c.total_views for c in channels)
-        avg_ner = sum(c.normalized_er for c in channels) / len(channels)
+        avg_ner = average_ner(channels)
 
         summaries.append(PlatformSummary(
             platform=platform,
@@ -114,7 +121,7 @@ def build_summary(channels_by_platform: dict[Platform, list[UnifiedChannel]]) ->
             total_followers=total_followers,
             total_views=total_views,
             avg_normalized_er=round(avg_ner, 4),
-            benchmark=compare_to_benchmark(platform, avg_ner),
+            benchmark=compare_to_benchmark(platform, avg_ner) if any(map(ner_available, channels)) else None,
             mock_data=any(c.is_mock for c in channels),
         ))
     return summaries

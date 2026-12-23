@@ -5,12 +5,13 @@ de canal (`channel_types`, ver `/api/v1/catalog/*`). Capa fina sobre
 SQLAlchemy que usan tanto los endpoints de `/api/v1/tracking/*` y
 `/api/v1/catalog/*` como el worker diario.
 """
+import logging
 import re
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
-from sqlalchemy import case, func, select
+from sqlalchemy import case, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import ChannelTypeInUseError, ChannelTypeNotFoundError, DuplicateChannelTypeError
@@ -18,6 +19,8 @@ from app.db.models import ChannelMetricSnapshot, ChannelType, TrackedChannel
 from app.models.domain import Platform
 from app.models.schemas import UnifiedChannel
 from app.services.orchestrator import category_label, discover_by_category_unified, enrich_engagement
+
+logger = logging.getLogger("channel_analytics.tracking")
 
 
 def slugify(name: str) -> str:
@@ -159,6 +162,52 @@ async def snapshot_history(session: AsyncSession, tracked_id: int, days: int = 3
     return list(result.scalars().all())
 
 
+async def _write_snapshots(
+    session: AsyncSession, items: list[tuple[int, UnifiedChannel]], snap_date: date,
+) -> list[tuple[ChannelMetricSnapshot, bool]]:
+    """Crea o actualiza las fotos de `items` en una sola transacción. No atrapa errores."""
+    ids = [tracked_id for tracked_id, _ in items]
+    tracked_by_id = {
+        t.id: t for t in (await session.execute(select(TrackedChannel).where(TrackedChannel.id.in_(ids)))).scalars()
+    }
+    existing_stmt = select(ChannelMetricSnapshot).where(
+        ChannelMetricSnapshot.tracked_channel_id.in_(ids), ChannelMetricSnapshot.snapshot_date == snap_date,
+    )
+    by_id = {s.tracked_channel_id: s for s in (await session.execute(existing_stmt)).scalars()}
+
+    written: list[tuple[ChannelMetricSnapshot, bool]] = []
+    for tracked_id, channel in items:
+        tracked = tracked_by_id.get(tracked_id)
+        if tracked is not None:
+            # Viajan en la misma respuesta de la API: se refrescan en cada foto, sin cuota extra (las
+            # políticas de YouTube piden no guardar un nombre más de 30 días sin refrescarlo). Un
+            # canal que deja de declarar país conserva el último conocido.
+            tracked.country = channel.country or tracked.country
+            tracked.name = channel.name or tracked.name
+            tracked.handle = channel.handle or tracked.handle
+
+        snapshot = by_id.get(tracked_id)
+        created = snapshot is None
+        if created:
+            snapshot = ChannelMetricSnapshot(tracked_channel_id=tracked_id, snapshot_date=snap_date)
+            session.add(snapshot)
+            by_id[tracked_id] = snapshot
+        snapshot.followers = channel.followers
+        snapshot.total_views = channel.total_views
+        snapshot.total_posts = channel.total_posts
+        measured = bool(channel.engagement_videos_sampled or channel.normalized_er or channel.raw_interactions)
+        if created or measured or not snapshot.has_engagement:
+            # Si ahora no se pudo medir la interacción, no se pisa la que ya se midió hoy.
+            snapshot.raw_interactions = channel.raw_interactions
+            snapshot.normalized_er = channel.normalized_er
+            snapshot.engagement_videos_sampled = channel.engagement_videos_sampled
+        snapshot.tier = channel.tier if isinstance(channel.tier, str) else channel.tier.value
+        snapshot.fetched_at = datetime.utcnow()
+        written.append((snapshot, created))
+    await session.commit()
+    return written
+
+
 async def upsert_snapshot_from_channel(
     session: AsyncSession, tracked_channel_id: int, channel: UnifiedChannel, snapshot_date: date | None = None,
 ) -> tuple[ChannelMetricSnapshot, bool]:
@@ -168,49 +217,59 @@ async def upsert_snapshot_from_channel(
     para ese canal+día, lo actualiza en vez de duplicarlo — así correr el
     job dos veces el mismo día (p. ej. a mano, para probar) es seguro.
     """
+    return (await _write_snapshots(session, [(tracked_channel_id, channel)], snapshot_date or date.today()))[0]
+
+
+@dataclass
+class SaveSnapshotsResult:
+    created: int = 0
+    updated: int = 0
+    errors: list[tuple[int, str]] = field(default_factory=list)  # (tracked_id, detalle)
+
+
+_SAVE_CHUNK = 200
+
+
+async def save_snapshots(
+    session: AsyncSession, items: list[tuple[int, UnifiedChannel]], snapshot_date: date | None = None,
+) -> SaveSnapshotsResult:
+    """
+    Guarda muchas fotos en lotes de `_SAVE_CHUNK`, una transacción por lote. Si un lote falla se
+    deshace y se guarda canal por canal, así solo se pierden los que tienen el problema.
+
+    El rollback vence los objetos cargados en `session`: no reusarlos después de llamar a esto.
+    """
     snap_date = snapshot_date or date.today()
+    result = SaveSnapshotsResult()
 
-    # El país declarado viaja en la misma respuesta de la API: se refresca en cada foto, sin cuota
-    # extra. Un canal que deja de declararlo conserva el último conocido.
-    if channel.country:
-        tracked = await session.get(TrackedChannel, tracked_channel_id)
-        if tracked is not None and tracked.country != channel.country:
-            tracked.country = channel.country
+    def count(written: list[tuple[ChannelMetricSnapshot, bool]]) -> None:
+        created = sum(1 for _, was_created in written if was_created)
+        result.created += created
+        result.updated += len(written) - created
 
-    stmt = select(ChannelMetricSnapshot).where(
-        ChannelMetricSnapshot.tracked_channel_id == tracked_channel_id,
-        ChannelMetricSnapshot.snapshot_date == snap_date,
-    )
-    result = await session.execute(stmt)
-    existing = result.scalar_one_or_none()
+    for i in range(0, len(items), _SAVE_CHUNK):
+        chunk = items[i:i + _SAVE_CHUNK]
+        try:
+            count(await _write_snapshots(session, chunk, snap_date))
+        except Exception as exc:  # noqa: BLE001 - se reintenta canal por canal
+            await session.rollback()
+            logger.warning("Falló el guardado de un lote de %s fotos, se reintenta de a una: %s", len(chunk), exc)
+            for item in chunk:
+                try:
+                    count(await _write_snapshots(session, [item], snap_date))
+                except Exception as item_exc:  # noqa: BLE001 - reportar y seguir con los demás
+                    await session.rollback()
+                    result.errors.append((item[0], str(item_exc)))
+        session.expunge_all()  # 2.000 canales: no acumular los objetos ya guardados
+    return result
 
-    tier_value = channel.tier if isinstance(channel.tier, str) else channel.tier.value
 
-    if existing is not None:
-        existing.followers = channel.followers
-        existing.total_views = channel.total_views
-        existing.total_posts = channel.total_posts
-        existing.raw_interactions = channel.raw_interactions
-        existing.normalized_er = channel.normalized_er
-        existing.tier = tier_value
-        existing.fetched_at = datetime.utcnow()
-        await session.commit()
-        return existing, False
-
-    snapshot = ChannelMetricSnapshot(
-        tracked_channel_id=tracked_channel_id,
-        snapshot_date=snap_date,
-        followers=channel.followers,
-        total_views=channel.total_views,
-        total_posts=channel.total_posts,
-        raw_interactions=channel.raw_interactions,
-        normalized_er=channel.normalized_er,
-        tier=tier_value,
-    )
-    session.add(snapshot)
+async def delete_snapshots_older_than(session: AsyncSession, days: int, today: date | None = None) -> int:
+    """Borra las fotos de más de `days` días (ver `SNAPSHOT_RETENTION_DAYS`). Devuelve cuántas."""
+    limit = (today or date.today()) - timedelta(days=days)
+    result = await session.execute(delete(ChannelMetricSnapshot).where(ChannelMetricSnapshot.snapshot_date < limit))
     await session.commit()
-    await session.refresh(snapshot)
-    return snapshot, True
+    return result.rowcount
 
 
 # ─────────────────────────────────────────────────────────────────────────

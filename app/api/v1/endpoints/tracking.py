@@ -69,7 +69,7 @@ def _snapshot_out(snapshot) -> ChannelSnapshotOut | None:
         followers=snapshot.followers,
         total_views=snapshot.total_views,
         total_posts=snapshot.total_posts,
-        normalized_er=snapshot.normalized_er,
+        normalized_er=snapshot.normalized_er if snapshot.has_engagement else None,
         tier=snapshot.tier,
     )
 

@@ -131,7 +131,7 @@ sequenceDiagram
     O-&gt;&gt;Y: search() devuelve _mock_results(), semilla por query
   else Con credenciales reales
     O-&gt;&gt;Y: search(query, limit)
-    Y-&gt;&gt;G: search.list type=channel · 100 unidades
+    Y-&gt;&gt;G: search.list type=channel · cupo de 100 llamadas por día
     G--&gt;&gt;Y: IDs de canal
     Y-&gt;&gt;G: channels.list snippet,statistics · lotes de 50 · 1 u por lote
     Y-&gt;&gt;G: playlistItems.list de UU... · 1 u por canal

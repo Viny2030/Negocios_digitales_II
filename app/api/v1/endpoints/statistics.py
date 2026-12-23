@@ -38,12 +38,12 @@ from app.models.schemas import (
     PlatformOverview,
 )
 from app.services.analytics.anomalies import detect_anomalies
-from app.services.analytics.audience_integrity import DISCLAIMER, assess_channel
+from app.services.analytics.audience_integrity import DISCLAIMER, assess_channel, ner_available
 from app.services.analytics.benchmarks import compare_to_benchmark, get_benchmarks
 from app.services.analytics.correlation import correlate
 from app.services.analytics.descriptive import describe
 from app.services.analytics.inequality import gini_coefficient, pareto_alpha, top_decile_share
-from app.services.orchestrator import SUPPORTED_PLATFORMS, fetch_unified_channels
+from app.services.orchestrator import SUPPORTED_PLATFORMS, average_ner, fetch_unified_channels
 
 router = APIRouter(prefix="/analytics", tags=["analytics"])
 settings = get_settings()
@@ -111,7 +111,11 @@ async def distribution(
         )
 
     followers_stats = describe([float(c.followers) for c in channels], "followers")
-    er_stats = describe([c.normalized_er for c in channels], "normalized_er")
+    # Solo los canales en los que se pudo medir: un 0 "sin dato" no es interacción nula.
+    measured = [c for c in channels if ner_available(c)]
+    if len(measured) < 2:
+        raise InsufficientDataError(f"No se pudo medir la interacción de al menos 2 canales para '{query}'")
+    er_stats = describe([c.normalized_er for c in measured], "normalized_er")
 
     tier_breakdown: dict[str, int] = {}
     for c in channels:
@@ -187,7 +191,7 @@ async def correlation(
     platform = _require_single_platform(platform, "/analytics/correlation")
 
     channels_by_platform = await fetch_unified_channels(query=query, platforms=[platform], limit=limit)
-    channels = channels_by_platform.get(platform, [])
+    channels = [c for c in channels_by_platform.get(platform, []) if ner_available(c)]
     if len(channels) < 3:
         raise InsufficientDataError(
             f"Se necesitan al menos 3 canales para correlacionar en {platform.value} "
@@ -308,9 +312,10 @@ async def overview(
     platform_overviews: list[PlatformOverview] = []
     for platform, channels in channels_by_platform.items():
         n = len(channels)
+        measured = [c for c in channels if ner_available(c)]
 
         followers_stats = describe([float(c.followers) for c in channels], "followers") if n >= 2 else None
-        er_stats = describe([c.normalized_er for c in channels], "normalized_er") if n >= 2 else None
+        er_stats = describe([c.normalized_er for c in measured], "normalized_er") if len(measured) >= 2 else None
 
         tier_breakdown: dict[str, int] = {}
         for c in channels:
@@ -330,10 +335,10 @@ async def overview(
             )
 
         correlations = []
-        if n >= 3:
-            followers_raw = [float(c.followers) for c in channels]
-            posts_raw = [float(c.total_posts) for c in channels]
-            ner_raw = [c.normalized_er for c in channels]
+        if len(measured) >= 3:
+            followers_raw = [float(c.followers) for c in measured]
+            posts_raw = [float(c.total_posts) for c in measured]
+            ner_raw = [c.normalized_er for c in measured]
             correlations = [
                 correlate(posts_raw, ner_raw, "total_posts", "normalized_er"),
                 correlate(followers_raw, ner_raw, "followers", "normalized_er"),
@@ -341,7 +346,7 @@ async def overview(
 
         anomaly_flags = detect_anomalies(channels) if n >= 4 else []
 
-        avg_ner = sum(c.normalized_er for c in channels) / n if n > 0 else 0.0
+        avg_ner = average_ner(channels)
 
         platform_overviews.append(PlatformOverview(
             platform=platform,
@@ -352,7 +357,7 @@ async def overview(
             inequality=inequality_stats,
             correlations=correlations,
             anomalies=anomaly_flags,
-            benchmark=compare_to_benchmark(platform, avg_ner) if n > 0 else None,
+            benchmark=compare_to_benchmark(platform, avg_ner) if measured else None,
         ))
 
     elapsed_ms = (time.perf_counter() - start) * 1000

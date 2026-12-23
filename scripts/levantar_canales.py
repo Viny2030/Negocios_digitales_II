@@ -53,7 +53,8 @@ EXIT_EMPTY_DATABASE = 3
 
 # Con `--solo-si-falta`, cobertura de hoy a partir de la cual no se vuelve a consultar la API.
 # No se exige el 100%: un canal borrado de YouTube no vuelve nunca y haría correr el respaldo
-# todos los días gastando cuota por nada.
+# todos los días gastando cuota por nada. Una foto sin interacción medida cuenta como faltante;
+# lo normal es que sean menos del 1% (canales sin videos públicos).
 ALREADY_DONE_SHARE = 0.98
 
 # Días hacia atrás (sin contar hoy) en los que se buscan fotos faltantes.
@@ -194,7 +195,7 @@ async def run(only_if_missing: bool = False) -> int:
         return EXIT_UNSAFE_CONFIG
 
     # Imports diferidos: crean el engine de la base, que no hace falta si la configuración no sirve.
-    from sqlalchemy import func, select
+    from sqlalchemy import func, or_, select
 
     from app.db.models import ChannelMetricSnapshot, TrackedChannel
     from app.db.session import get_session_ctx, init_db
@@ -211,6 +212,23 @@ async def run(only_if_missing: bool = False) -> int:
             .join(TrackedChannel, ChannelMetricSnapshot.tracked_channel_id == TrackedChannel.id)
             .where(TrackedChannel.active.is_(True), ChannelMetricSnapshot.snapshot_date == today)
         )).scalar_one()
+        # Fotos de YouTube sin interacción medida: si son muchas, el respaldo las completa.
+        unmeasured_today = 0
+        if settings.YOUTUBE_ENGAGEMENT_RECENT_VIDEOS > 0:
+            measured = or_(
+                func.coalesce(ChannelMetricSnapshot.engagement_videos_sampled, 0) > 0,  # NULL anularía el `~`
+                ChannelMetricSnapshot.normalized_er > 0,
+                ChannelMetricSnapshot.raw_interactions > 0,
+            )
+            unmeasured_today = (await session.execute(
+                select(func.count())
+                .select_from(ChannelMetricSnapshot)
+                .join(TrackedChannel, ChannelMetricSnapshot.tracked_channel_id == TrackedChannel.id)
+                .where(
+                    TrackedChannel.active.is_(True), TrackedChannel.platform == "youtube",
+                    ChannelMetricSnapshot.snapshot_date == today, ~measured,
+                )
+            )).scalar_one()
         first_snapshot = (await session.execute(select(func.min(ChannelMetricSnapshot.snapshot_date)))).scalar_one()
         recent_dates = set((await session.execute(
             select(ChannelMetricSnapshot.snapshot_date).distinct()
@@ -221,7 +239,7 @@ async def run(only_if_missing: bool = False) -> int:
         print("ERROR: la base no tiene canales activos; no se toma la foto.", file=sys.stderr)
         return EXIT_EMPTY_DATABASE
 
-    if only_if_missing and already_done(snapshots_today, active_channels):
+    if only_if_missing and already_done(snapshots_today - unmeasured_today, active_channels):
         _write_outputs(already_done_markdown(snapshots_today, active_channels, today), "ya_estaba", gaps)
         return EXIT_OK
 

@@ -306,7 +306,7 @@ BODY_ES = """
 .venv/Scripts/python.exe -m pip install -r requirements.txt
 .venv/Scripts/python.exe -m uvicorn app.main:app --reload</code></pre>
 <p>Después abrí el <a href="/dashboard">dashboard</a> o la <a href="/docs">documentación de la API</a>. Los datos se guardan en el archivo <code>channel_analytics.db</code>.</p>
-<div class="note"><strong>Con o sin datos reales.</strong> Si no hay credenciales, el sistema usa datos simulados y lo avisa en pantalla. Con <code>YOUTUBE_API_KEY</code> en el archivo <code>.env</code> consulta YouTube de verdad y gasta cuota de esa clave: cada búsqueda por tema cuesta 100 unidades de las 10.000 diarias gratuitas.</div>
+<div class="note"><strong>Con o sin datos reales.</strong> Si no hay credenciales, el sistema usa datos simulados y lo avisa en pantalla. Con <code>YOUTUBE_API_KEY</code> en el archivo <code>.env</code> consulta YouTube de verdad y gasta cuota de esa clave: hay 100 búsquedas por tema y 10.000 unidades para el resto, por día.</div>
 </section>
 
 <section id="funcionamiento"><h2>3. Cómo funciona</h2>
@@ -317,7 +317,7 @@ BODY_ES = """
 <li><strong>Fuentes y colectores:</strong> cada colector habla con una plataforma. Si no hay credenciales, usa datos simulados.</li>
 <li><strong>Normalización:</strong> convierte cada respuesta en un mismo formato de canal y calcula la interacción (NER).</li>
 <li><strong>Motor estadístico y señales de audiencia:</strong> analizan esos canales. Las señales también leen el historial guardado.</li>
-<li><strong>Sesión y planes:</strong> los planes existen, pero solo se exigen si se activa <code>REQUIRE_SUBSCRIPTION</code>. Por defecto, la estadística se usa sin iniciar sesión.</li>
+<li><strong>Sesión y planes:</strong> los planes existen, pero solo se exigen si se activa <code>REQUIRE_SUBSCRIPTION</code>. En la computadora local la estadística se usa sin iniciar sesión; en producción hace falta una cuenta, con cualquier plan, y cada usuario tiene un máximo diario de consultas a YouTube.</li>
 <li><strong>Programador y worker:</strong> toman periódicamente una foto de los canales seguidos, consultando a los colectores.</li>
 </ul>
 </section>
@@ -428,7 +428,7 @@ BODY_EN = """
 .venv/Scripts/python.exe -m pip install -r requirements.txt
 .venv/Scripts/python.exe -m uvicorn app.main:app --reload</code></pre>
 <p>Then open the <a href="/dashboard">dashboard</a> or the <a href="/docs">API documentation</a>. Data is stored in the <code>channel_analytics.db</code> file.</p>
-<div class="note"><strong>With or without real data.</strong> With no credentials, the system uses simulated data and says so on screen. With <code>YOUTUBE_API_KEY</code> in the <code>.env</code> file it really queries YouTube and spends that key's quota: each topic search costs 100 of the 10,000 free daily units.</div>
+<div class="note"><strong>With or without real data.</strong> With no credentials, the system uses simulated data and says so on screen. With <code>YOUTUBE_API_KEY</code> in the <code>.env</code> file it really queries YouTube and spends that key's quota: there are 100 topic searches and 10,000 units for everything else, per day.</div>
 </section>
 
 <section id="operation"><h2>3. How it works</h2>
@@ -439,7 +439,7 @@ BODY_EN = """
 <li><strong>Sources and collectors:</strong> each collector talks to one platform. With no credentials, it uses simulated data.</li>
 <li><strong>Normalization:</strong> turns every response into one channel format and calculates engagement (NER).</li>
 <li><strong>Statistics engine and audience signals:</strong> analyze those channels. Signals also read the stored history.</li>
-<li><strong>Session and plans:</strong> plans exist, but are only enforced if <code>REQUIRE_SUBSCRIPTION</code> is on. By default, statistics work without logging in.</li>
+<li><strong>Session and plans:</strong> plans exist, but are only enforced if <code>REQUIRE_SUBSCRIPTION</code> is on. On a local computer, statistics work without logging in; in production an account is required, on any plan, and each user has a daily maximum of YouTube queries.</li>
 <li><strong>Scheduler and worker:</strong> periodically take a snapshot of tracked channels by querying the collectors.</li>
 </ul>
 </section>

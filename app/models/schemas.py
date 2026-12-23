@@ -469,7 +469,7 @@ class ChannelSnapshotOut(BaseModel):
     followers: int
     total_views: int
     total_posts: int
-    normalized_er: float
+    normalized_er: float | None = Field(None, description="NER en %. None = no se pudo medir ese día, no es interacción cero")
     tier: str
 
 

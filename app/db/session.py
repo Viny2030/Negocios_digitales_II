@@ -127,6 +127,7 @@ async def init_db() -> None:
         await _add_column_if_missing(conn, "users", "unica_access_until", "TIMESTAMP")
         await _add_column_if_missing(conn, "tracked_channels", "country", "VARCHAR(2)")
         await _add_column_if_missing(conn, "tracked_channels", "country_estimated", "VARCHAR(2)")
+        await _add_column_if_missing(conn, "channel_metric_snapshots", "engagement_videos_sampled", "INTEGER")
     await _seed_default_channel_types()
 
 
