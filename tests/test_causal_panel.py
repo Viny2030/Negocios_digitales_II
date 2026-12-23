@@ -69,7 +69,10 @@ def test_no_informa_sin_datos_suficientes():
         posts_on_views(posts[:, :11], views[:, :11], category)
     with pytest.raises(InsufficientPanelError, match="canales"):
         views_on_posts(posts[:50], views[:50], category[:50])
-    with pytest.raises(InsufficientPanelError, match="Hay 0 canales"):
+    with pytest.raises(InsufficientPanelError, match="Hay 0 semanas"):
         posts_on_views(np.full_like(posts, np.nan), views, category)
+    gap = np.where(np.arange(12) == 5, np.nan, posts)  # doce columnas, pero una semana sin fotos
+    with pytest.raises(InsufficientPanelError, match="11 semanas"):
+        posts_on_views(gap, views, category)
     with pytest.raises(ValueError, match="matrices"):
         posts_on_views(posts, views[:, 1:], category)
