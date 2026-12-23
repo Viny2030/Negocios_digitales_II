@@ -268,18 +268,49 @@ class YouTubeCollector(BaseCollector):
     # ------------------------------------------------------------------
 
     async def _search_channel_ids(self, client: httpx.AsyncClient, query: str, limit: int) -> list[str]:
-        params = {
-            "part": "snippet",
-            "type": "channel",
-            "q": query,
-            "maxResults": min(limit, 50),
-            "key": self.api_key,
-        }
-        resp = await client.get(f"{self.base_url}/search", params=params)
-        self._raise_for_status(resp)
-        data = resp.json()
-        return [item["snippet"]["channelId"] if "channelId" in item.get("snippet", {})
-                else item["id"]["channelId"] for item in data.get("items", [])]
+        if limit <= 0:
+            return []
+
+        channel_ids: list[str] = []
+        seen_ids: set[str] = set()
+        seen_page_tokens: set[str] = set()
+        page_token: str | None = None
+
+        while len(channel_ids) < limit:
+            params = {
+                "part": "snippet",
+                "type": "channel",
+                "q": query,
+                "maxResults": 50,
+                "key": self.api_key,
+            }
+            if page_token:
+                params["pageToken"] = page_token
+            resp = await client.get(f"{self.base_url}/search", params=params)
+            self._raise_for_status(resp)
+            data = resp.json()
+
+            for item in data.get("items", []):
+                snippet = item.get("snippet") or {}
+                id_value = item.get("id", {})
+                id_channel = id_value.get("channelId") if isinstance(id_value, dict) else None
+                channel_id = snippet.get("channelId") or id_channel
+                if not channel_id or channel_id in seen_ids:
+                    continue
+                seen_ids.add(channel_id)
+                channel_ids.append(channel_id)
+                if len(channel_ids) >= limit:
+                    break
+
+            next_page_token = data.get("nextPageToken")
+            if len(channel_ids) >= limit or not next_page_token:
+                break
+            if next_page_token in seen_page_tokens:
+                break
+            seen_page_tokens.add(next_page_token)
+            page_token = next_page_token
+
+        return channel_ids[:limit]
 
     async def _fetch_channels_batch(
         self, client: httpx.AsyncClient, channel_ids: list[str], with_engagement: bool = True,

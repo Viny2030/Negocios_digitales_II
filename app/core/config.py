@@ -97,7 +97,7 @@ class Settings(BaseSettings):
 
     # --- Límites de negocio (ver matriz de límites) ---
     DEFAULT_SEARCH_LIMIT: int = 25
-    MAX_SEARCH_LIMIT: int = 100
+    MAX_SEARCH_LIMIT: int = 2000
 
     # --- Persistencia (seguimiento diario de canales) ---
     # SQLite por defecto: cero configuración, un archivo en el propio proyecto.

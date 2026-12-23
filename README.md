@@ -138,7 +138,7 @@ hasta que exista una URL pública, ver "Deploy en Railway").
 | Método | Ruta | Descripción |
 |---|---|---|
 | POST | `/api/v1/analyze` | Pipeline completo: busca en YouTube + TikTok, normaliza y devuelve canales + resumen (con benchmark de industria por plataforma) |
-| GET | `/api/v1/channels/search?query=&platform=youtube\|tiktok\|all&limit=` | Búsqueda unificada |
+| GET | `/api/v1/channels/search?query=&platform=youtube\|tiktok\|all&limit=` | Búsqueda unificada. `limit` hasta `MAX_SEARCH_LIMIT` (2000 por default); YouTube recorre páginas y no impone un tope artificial de 50/100, aunque la API puede devolver menos resultados (y el costo de cuota crece por página) |
 | GET | `/api/v1/channels/discover?platform=&limit=&sort_by=followers\|total_views\|total_posts\|normalized_er` | **Todos los temas**, lista única: candidatos de temas bien distintos, ordenados de mayor a menor por la métrica elegida. `limit` hasta `DISCOVER_MAX_LIMIT` (2000 por default) |
 | GET | `/api/v1/channels/discover/by-category?platform=&limit_per_category=&sort_by=` | **Todos los temas**, por categoría: igual que el anterior pero sin mezclar — un ranking independiente por cada categoría/tópico |
 | GET | `/api/v1/analytics/benchmarks?platform=youtube\|tiktok\|all` | **Métricas del medio**: ficha de referencia de industria por plataforma (fórmula y rango de ER, retención, frecuencia de publicación típica, vida útil del contenido, riesgo de sesgo). No requiere `query`, no consulta APIs externas. |

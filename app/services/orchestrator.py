@@ -227,9 +227,15 @@ async def _discover_by_category_and_normalize(
             seen.add(channel.universal_id)
             deduped.append(channel)
 
-        if with_engagement and sort_by == "normalized_er":
+        if sort_by == "normalized_er":
+            # El NER de YouTube no viene en `channels.list`: hay que muestrear
+            # videos recientes ANTES de ordenar y truncar. Ordenar antes con
+            # NER=0 descartaría justamente los canales que luego tendrían NER
+            # alto. `enrich_engagement` es no-op para los ya muestreados.
             deduped = await enrich_engagement(platform, deduped)
-        deduped.sort(key=lambda c: getattr(c, sort_by), reverse=True)
+            deduped.sort(key=lambda c: c.normalized_er, reverse=True)
+        else:
+            deduped.sort(key=lambda c: getattr(c, sort_by), reverse=True)
         normalized_by_category[category_key] = deduped[:limit_per_category]
 
     if with_engagement:

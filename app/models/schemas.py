@@ -7,7 +7,10 @@ from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.core.config import get_settings
 from app.models.domain import ContentFormat, ContentTier, Plan, Platform
+
+_settings = get_settings()
 
 # ─────────────────────────────────────────────────────────────────────────
 # Entidad Universal Canal
@@ -76,7 +79,7 @@ class ChannelSearchRequest(BaseModel):
         default_factory=lambda: [Platform.YOUTUBE, Platform.TIKTOK],
         description="Plataformas a consultar. 'all' expande a todas las soportadas.",
     )
-    limit: int = Field(25, ge=1, le=100, description="Máximo de canales por plataforma")
+    limit: int = Field(25, ge=1, le=_settings.MAX_SEARCH_LIMIT, description="Máximo de canales por plataforma")
 
 
 # ─────────────────────────────────────────────────────────────────────────

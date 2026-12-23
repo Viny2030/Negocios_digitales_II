@@ -550,9 +550,10 @@ async def discover_and_track_channels(
     con acceso real a las APIs pueda hacer crecer el dataset solo, sin
     tener que disparar el alta a mano cada vez.
     """
-    # Sin muestrear engagement acá (serían hasta `total_limit` canales POR
-    # categoría): se muestrea más abajo solo para los que efectivamente se
-    # eligen para trackear.
+    # Con otras métricas no se muestrea acá; abajo se muestrea solo para los
+    # elegidos. Con `sort_by="normalized_er"`, orchestrator muestrea antes de
+    # ordenar y truncar por categoría. Después `enrich_engagement` completa
+    # solo los elegidos que sigan sin muestreo.
     existing_ids: set[tuple[str, str]] = set()
     if only_new:
         rows = await session.execute(select(TrackedChannel.platform, TrackedChannel.native_id))
