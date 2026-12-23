@@ -7,6 +7,9 @@ Normaliza canales de distintas plataformas bajo una Entidad Universal Canal
 desigualdad (Gini, Pareto), correlación (Spearman/Pearson) y detección de
 anomalías, todo servido vía FastAPI.
 
+Es un proyecto de investigación universitaria sin fines comerciales. El sitio
+desplegado es privado: ver [docs/politicas_youtube.md](docs/politicas_youtube.md).
+
 El acceso a "toda la estadística" del sitio funciona por planes de
 suscripción (**free / única / mensual / premium** — ver [Planes de
 suscripción y autenticación](#planes-de-suscripción-y-autenticación)
@@ -386,6 +389,8 @@ consigna fue dejar lista la arquitectura de niveles, no el cobro real).
 > hace falta crear una cuenta para usar el dashboard en el día a día.
 > **En producción sí hace falta una sesión**, con cualquier plan (`REQUIRE_LOGIN`,
 > activo por default en Railway): cada consulta gasta cuota de YouTube.
+> Además **el registro está cerrado** (`OPEN_REGISTRATION`): las cuentas las crea
+> el administrador desde la pestaña "Cuenta", con el `ADMIN_TOKEN`.
 > Poner `REQUIRE_SUBSCRIPTION=true` en `.env` (y reiniciar el server) para
 > que esos endpoints exijan de verdad sesión + plan activo (p. ej. para
 > una demo o entrega formal de este sistema de planes).
@@ -522,7 +527,8 @@ el filesystem del contenedor.
   (`HTTP_MAX_ATTEMPTS`). Si se pierde un lote, los demás canales se guardan
   igual. Una interacción que no se pudo medir se muestra como "—", no como 0.
 - **Políticas de YouTube**: guardar historial de más de 30 días y calcular
-  métricas propias requiere autorización de Google. Ver
+  métricas propias requiere autorización; la vía elegida es el programa de
+  investigadores. Ver
   [docs/politicas_youtube.md](docs/politicas_youtube.md).
 - **TikTok**: la API oficial no siempre expone búsqueda libre por keyword
   según el nivel de acceso aprobado; por eso el colector prioriza el modo

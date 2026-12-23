@@ -34,6 +34,7 @@ gana), después mergear el PR que borra `railway.toml`, y por último vaciar el 
    - `YOUTUBE_API_KEY`: rotada si alguna vez se compartió fuera del repo.
    - `DATABASE_URL` = `${{Postgres.DATABASE_URL}}`.
    - `CORS_ALLOWED_ORIGINS` = el dominio público real.
+   - `OPEN_REGISTRATION` y `REQUIRE_LOGIN`: no definirlas. En producción el registro queda cerrado y se pide sesión.
    - `SNAPSHOT_RETENTION_DAYS`: decidirlo antes de publicar, ver `docs/politicas_youtube.md`.
 3. Si querés control total, dejá el servicio sin rama de despliegue automático hasta revisar las
    variables, y desplegá a mano la primera vez.

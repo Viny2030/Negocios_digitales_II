@@ -219,6 +219,10 @@ class Settings(BaseSettings):
     # Exige sesión iniciada (con cualquier plan) en esos mismos endpoints aunque
     # REQUIRE_SUBSCRIPTION sea false. Sin definir: true en producción, false en desarrollo.
     REQUIRE_LOGIN: bool | None = None
+    # Si cualquiera puede crearse una cuenta. En false, `POST /auth/register` pide `X-Admin-Token`.
+    # Sin definir: false en producción, true en desarrollo. El programa de investigadores de YouTube
+    # no permite mostrar los datos de los canales a terceros (ver docs/politicas_youtube.md).
+    OPEN_REGISTRATION: bool | None = None
     # Plan 'unica': cada crédito abre una "ventana de reporte" de estas horas
     # durante la cual todas las consultas de estadística son libres (un
     # reporte = una sesión de análisis, no una sola llamada a la API). El
@@ -239,6 +243,8 @@ class Settings(BaseSettings):
             self.USE_MOCK_DATA_IF_NO_CREDENTIALS = False
         if self.REQUIRE_LOGIN is None:
             self.REQUIRE_LOGIN = self.APP_ENV == "production"
+        if self.OPEN_REGISTRATION is None:
+            self.OPEN_REGISTRATION = self.APP_ENV != "production"
         return self
 
     @property

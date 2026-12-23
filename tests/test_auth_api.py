@@ -225,6 +225,8 @@ def test_login_tiene_limite_de_intentos_por_minuto(client, monkeypatch):
     "/api/v1/channels/search?query=cocina&limit=5",
     "/api/v1/analytics/overview?query=cocina&limit=5",
     "/api/v1/tracking/channels",
+    "/api/v1/catalog/summary",
+    "/api/v1/catalog/stock",
 ])
 def test_con_login_obligatorio_alcanza_cualquier_cuenta(client, monkeypatch, path):
     """REQUIRE_LOGIN (default en producción): sin sesión, 401; con plan free, funciona."""
@@ -233,3 +235,20 @@ def test_con_login_obligatorio_alcanza_cualquier_cuenta(client, monkeypatch, pat
     r = client.post("/api/v1/auth/register", json={"email": "ana@example.com", "password": "una-clave-larga"})
     headers = {"Authorization": f"Bearer {r.json()['access_token']}"}
     assert client.get(path, headers=headers).status_code == 200
+
+
+@pytest.mark.parametrize(("token_configurado", "header", "esperado"), [
+    ("secreto", None, 403),
+    ("secreto", "otro", 403),
+    ("secreto", "ñandú", 403),
+    ("secreto", "secreto", 200),
+    (None, None, 403),  # sin ADMIN_TOKEN no se abre: queda cerrado para todos
+])
+def test_registro_cerrado_solo_con_token_de_admin(client, monkeypatch, token_configurado, header, esperado):
+    monkeypatch.setattr(deps.settings, "OPEN_REGISTRATION", False)
+    monkeypatch.setattr(deps.settings, "ADMIN_TOKEN", token_configurado)
+    r = client.post(
+        "/api/v1/auth/register", json={"email": "ana@example.com", "password": "una-clave-larga"},
+        headers={"X-Admin-Token": header.encode()} if header else {},
+    )
+    assert r.status_code == esperado

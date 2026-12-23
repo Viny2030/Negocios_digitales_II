@@ -1,69 +1,82 @@
-# Políticas de la API de YouTube: situación y solicitud a Google
+# Políticas de la API de YouTube y solicitud al programa de investigadores
 
 Revisado el 23/12/2026. Fuentes:
-[políticas para desarrolladores](https://developers.google.com/youtube/terms/developer-policies),
-[política de métricas derivadas](https://developers.google.com/youtube/terms/derived-metrics-policy) y
-[formulario](https://support.google.com/youtube/contact/yt_api_form). Este documento es una guía de trabajo,
-no asesoramiento legal.
+[programa de investigadores](https://research.youtube/how-it-works/),
+[sus términos](https://research.youtube/policies/terms/) y
+[políticas para desarrolladores](https://developers.google.com/youtube/terms/developer-policies).
+Este documento es una guía de trabajo, no asesoramiento legal.
 
-## 1. Qué exige YouTube y qué hace el proyecto
+El proyecto es una **investigación universitaria sin fines comerciales**. Por eso la vía elegida es el
+**YouTube Researcher Program**, disponible en la Argentina. La solicitud todavía no se presentó.
 
-El proyecto lee datos públicos con una clave de API, sin autorización de los dueños de los canales
-(«Non-Authorized Data»).
+## 1. Qué exige YouTube y cómo queda el proyecto
 
-| Regla | Qué hace el proyecto | Estado |
+| Tema | Sin autorización | Con el programa |
 |---|---|---|
-| III.E.4: no guardar esas estadísticas más de 30 días | Guarda una foto diaria sin límite de tiempo | Requiere autorización, o retención de 30 días |
-| III.E.4: refrescar nombres y títulos cada 30 días como máximo | El nombre y el @ se refrescan en cada foto | Cumple para los canales activos |
-| No crear datos o métricas derivadas | Calcula NER, señales de audiencia, proyecciones | Requiere autorización |
-| III.E.2: no agregar datos de canales de distintos dueños | Calcula Gini, distribuciones y promedios por categoría | Requiere autorización |
+| Métricas propias (NER, Gini, señales de audiencia) | No permitidas | Se pueden crear y publicar en la investigación (5.a) |
+| Mostrar datos de canales a terceros | Según las políticas generales | No permitido (7.a) |
+| Usar los datos en una aplicación propia | Según las políticas generales | Solo para uso personal en la investigación (7.b) |
+| Venta | No aplica | El proyecto no puede estar destinado a la venta (4.c) |
+| Conservar datos | Estadísticas: 30 días como máximo | Refrescar cada 30 días, hasta fijarlos para cerrar el análisis (7.c) |
+| Publicar resultados | No aplica | Avisar unos 7 días antes, enviar copia y preferir acceso abierto (6.a, 6.b, 6.d) |
 
-La sección III.L y la política de métricas derivadas prevén una excepción para desarrolladores auditados con
-el caso de uso **«Analytics & Reporting»**. Una vez aceptada, permite métricas y puntajes propios,
-clasificaciones, y guardar estadísticas y métricas hasta **36 meses**. Las métricas propias tienen que
-presentarse como propias, no como datos de YouTube.
+En consecuencia:
 
-El programa para investigadores de YouTube no sirve para vender un producto: exige una institución académica
-y uso no comercial.
+- **El sitio desplegado es privado.** En producción pide sesión (`REQUIRE_LOGIN`) y el registro está cerrado
+  (`OPEN_REGISTRATION`): las cuentas las crea el administrador con su token.
+- **Se publican resultados, no el panel ni la base.** La base diaria se guarda cifrada en GitHub Actions.
+- **No se ofrece como producto.** Una versión comercial necesitaría otra autorización,
+  [«Analytics & Reporting»](https://developers.google.com/youtube/terms/derived-metrics-policy).
 
-## 2. Retención de fotos
+## 2. Requisitos para presentarse
 
-`SNAPSHOT_RETENTION_DAYS` borra, después de cada foto diaria, las más viejas que esa cantidad de días.
-**El borrado no se puede deshacer.** Sin definir (como está ahora) no borra nada.
+- [ ] Ser estudiante, docente o investigador de una universidad acreditada y sin fines de lucro.
+- [ ] Aplicar con el correo institucional.
+- [ ] Tener experiencia demostrable en el tema y en análisis de datos.
+- [ ] No tener relación con Alphabet, Google o YouTube.
+- [ ] Declarar conflictos de interés y terceros con interés en la investigación, si los hay.
+- [ ] Tener creado el proyecto de Google Cloud.
 
-| Situación | Valor |
-|---|---|
-| Sin autorización de Google | `30` |
-| Con autorización «Analytics & Reporting» | `1095` (36 meses) |
+## 3. Borrador de la solicitud
 
-Con 30 días dejan de ser posibles las proyecciones y comparaciones de más de un mes. Cada foto también está
-en la base cifrada que GitHub Actions guarda como artefacto: esas copias vencen por separado, según
-`retention-days` en el workflow.
+La completa y envía el investigador responsable. Los datos personales, la universidad y el número de proyecto
+de Google Cloud no van en este repositorio, que es público.
 
-**Decisión pendiente:** mantener el historial mientras se tramita la solicitud, o aplicar 30 días desde ya.
+**Tema.** Concentración de audiencia e integridad de las métricas públicas en canales de YouTube, por
+categoría y país.
 
-## 3. Borrador para el formulario
+**Preguntas**
+1. ¿Qué tan concentrada está la audiencia en cada categoría, y cómo cambia en el tiempo?
+2. ¿Qué relación hay entre el tamaño de un canal y la interacción que recibe?
+3. ¿Qué patrones públicos son compatibles con audiencia inflada, y qué límites tiene detectarlos sin datos
+   internos del canal?
 
-Lo completa y envía el titular del proyecto de Google Cloud. Los datos personales y el número de proyecto no
-van en este repositorio, que es público.
+**Método.** Seguimiento diario de unos 2.000 canales públicos: suscriptores, vistas y cantidad de videos, más
+la interacción de sus últimos videos. Estadística descriptiva, índices de desigualdad y correlaciones.
 
-- **Caso de uso:** Analytics & Reporting.
-- **Qué hace la aplicación:** sigue unos 2.000 canales públicos de YouTube y muestra su evolución, su
-  interacción y comparaciones por categoría.
-- **Datos que usa:** `channels.list` (nombre, @, país, suscriptores, vistas, videos), `playlistItems.list`
-  (últimos videos), `videos.list` (vistas, me gusta y comentarios de esos videos; canales en tendencias) y
-  `search.list` (búsqueda por tema). No usa datos de espectadores ni datos autorizados por los dueños.
-- **Qué guarda:** una foto diaria por canal con suscriptores, vistas, cantidad de videos e interacción. No
-  guarda títulos de videos ni comentarios.
-- **Métricas propias:** NER ((me gusta + comentarios) / vistas de los últimos videos), concentración (Gini),
-  proyecciones de tendencia y señales de audiencia para revisar.
-- **Conservación pedida:** 36 meses.
-- **Consumo diario:** unas 2.440 unidades para la foto, con la cuota estándar de 10.000.
+**Limitaciones declaradas.** Los canales salen de las tendencias de YouTube, así que no representan a toda la
+plataforma. Los suscriptores vienen redondeados. Las señales de audiencia son indicios, no prueba de fraude.
 
-Antes de enviarlo, tener listo:
+**Datos.** `channels.list`, `playlistItems.list`, `videos.list` y `search.list`. Sin datos de espectadores, sin
+comentarios y sin datos privados de los canales.
 
-- [ ] La URL donde se pueda ver la aplicación, o capturas si todavía no está publicada.
-- [ ] Política de privacidad y términos de uso publicados, que mencionen el uso de la API de YouTube y
-      enlacen sus términos y la política de privacidad de Google.
-- [ ] Quién la usa y si se cobra.
-- [ ] Revisión de los nombres de las señales de audiencia: son indicios, no una prueba de fraude.
+**Métricas derivadas.** NER ((me gusta + comentarios) / vistas de los últimos videos), Gini, exponente de
+Pareto, participación del 10% mayor, tendencias y puntaje de señales de audiencia.
+
+**Cuota.** Alcanza con la estándar: unas 2.440 unidades por día de las 10.000.
+
+**Resultados.** Publicación académica, en lo posible de acceso abierto.
+
+**Consultas para incluir en la solicitud**
+1. ¿Se puede conservar una serie diaria de suscriptores y vistas durante todo el estudio? Las preguntas 1 y 2
+   la necesitan, y los términos piden refrescar los datos cada 30 días.
+2. ¿Puede acceder al panel privado el resto del equipo de investigación?
+
+## 4. Retención de fotos
+
+`SNAPSHOT_RETENTION_DAYS` borra, después de cada foto diaria, las que tengan más de esa cantidad de días.
+**El borrado no se puede deshacer.** Sin definir, como está ahora, no borra nada.
+
+Hasta tener respuesta, conservar más de 30 días queda fuera de las políticas generales. **Decisión pendiente**
+del investigador responsable: aplicar `30` desde ya, o conservar la serie mientras se tramita. Las copias
+cifradas de GitHub Actions vencen aparte, a los 90 días.

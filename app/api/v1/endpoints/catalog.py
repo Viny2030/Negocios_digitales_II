@@ -18,7 +18,7 @@ import time
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import verify_admin_token
+from app.api.deps import require_login, verify_admin_token
 from app.api.v1.endpoints.tracking import _tracked_out
 from app.core.exceptions import ChannelTypeNotFoundError, TrackedChannelNotFoundError
 from app.db.session import get_session
@@ -84,7 +84,7 @@ async def remove_channel_type(type_id: int, session: AsyncSession = Depends(get_
 
 
 @router.get(
-    "/summary", response_model=CatalogSummaryResponse,
+    "/summary", response_model=CatalogSummaryResponse, dependencies=[Depends(require_login)],
     summary="Cantidad de canales trackeados activos por tipo de canal",
 )
 async def get_catalog_summary(session: AsyncSession = Depends(get_session)) -> CatalogSummaryResponse:
@@ -105,7 +105,7 @@ async def get_catalog_summary(session: AsyncSession = Depends(get_session)) -> C
 
 
 @router.get(
-    "/stock", response_model=CatalogStockResponse,
+    "/stock", response_model=CatalogStockResponse, dependencies=[Depends(require_login)],
     summary="Stock de canales activos por tipo y cuántos tuvieron foto en cada uno de los últimos días",
 )
 async def get_catalog_stock(

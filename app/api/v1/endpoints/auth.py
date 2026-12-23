@@ -26,7 +26,7 @@ Planes (ver `app/models/domain.py::Plan`):
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user, verify_admin_token
+from app.api.deps import get_current_user, verify_admin_token, verify_registration_allowed
 from app.core.exceptions import InvalidCredentialsError, UserNotFoundError
 from app.core.rate_limit import limit_auth_attempts
 from app.core.security import create_access_token, verify_password
@@ -50,7 +50,8 @@ def _user_out(user: User) -> UserOut:
 
 @router.post(
     "/register", response_model=TokenResponse, summary="Crear una cuenta nueva (arranca en plan 'free')",
-    dependencies=[Depends(limit_auth_attempts)],
+    # En ese orden: los intentos de adivinar el token de administración también cuentan para el límite.
+    dependencies=[Depends(limit_auth_attempts), Depends(verify_registration_allowed)],
 )
 async def register(payload: UserRegisterRequest, session: AsyncSession = Depends(get_session)) -> TokenResponse:
     user = await create_user(session, email=payload.email, password=payload.password)

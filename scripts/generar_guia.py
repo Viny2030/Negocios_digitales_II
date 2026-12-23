@@ -317,7 +317,7 @@ BODY_ES = """
 <li><strong>Fuentes y colectores:</strong> cada colector habla con una plataforma. Si no hay credenciales, usa datos simulados.</li>
 <li><strong>Normalización:</strong> convierte cada respuesta en un mismo formato de canal y calcula la interacción (NER).</li>
 <li><strong>Motor estadístico y señales de audiencia:</strong> analizan esos canales. Las señales también leen el historial guardado.</li>
-<li><strong>Sesión y planes:</strong> los planes existen, pero solo se exigen si se activa <code>REQUIRE_SUBSCRIPTION</code>. En la computadora local la estadística se usa sin iniciar sesión; en producción hace falta una cuenta, con cualquier plan, y cada usuario tiene un máximo diario de consultas a YouTube.</li>
+<li><strong>Sesión y planes:</strong> los planes existen, pero solo se exigen si se activa <code>REQUIRE_SUBSCRIPTION</code>. En la computadora local la estadística se usa sin iniciar sesión; en producción hace falta una cuenta, que crea el administrador, y cada usuario tiene un máximo diario de consultas a YouTube.</li>
 <li><strong>Programador y worker:</strong> toman periódicamente una foto de los canales seguidos, consultando a los colectores.</li>
 </ul>
 </section>
@@ -439,7 +439,7 @@ BODY_EN = """
 <li><strong>Sources and collectors:</strong> each collector talks to one platform. With no credentials, it uses simulated data.</li>
 <li><strong>Normalization:</strong> turns every response into one channel format and calculates engagement (NER).</li>
 <li><strong>Statistics engine and audience signals:</strong> analyze those channels. Signals also read the stored history.</li>
-<li><strong>Session and plans:</strong> plans exist, but are only enforced if <code>REQUIRE_SUBSCRIPTION</code> is on. On a local computer, statistics work without logging in; in production an account is required, on any plan, and each user has a daily maximum of YouTube queries.</li>
+<li><strong>Session and plans:</strong> plans exist, but are only enforced if <code>REQUIRE_SUBSCRIPTION</code> is on. On a local computer, statistics work without logging in; in production an account is required, created by the administrator, and each user has a daily maximum of YouTube queries.</li>
 <li><strong>Scheduler and worker:</strong> periodically take a snapshot of tracked channels by querying the collectors.</li>
 </ul>
 </section>

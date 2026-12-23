@@ -111,7 +111,7 @@ footer { color: var(--muted); font-size: 14px; padding: 24px 0 48px; border-top:
 <li><strong>Sources and collectors:</strong> each collector talks to one platform. With no credentials, it uses simulated data.</li>
 <li><strong>Normalization:</strong> turns every response into one channel format and calculates engagement (NER).</li>
 <li><strong>Statistics engine and audience signals:</strong> analyze those channels. Signals also read the stored history.</li>
-<li><strong>Session and plans:</strong> plans exist, but are only enforced if <code>REQUIRE_SUBSCRIPTION</code> is on. On a local computer, statistics work without logging in; in production an account is required, on any plan, and each user has a daily maximum of YouTube queries.</li>
+<li><strong>Session and plans:</strong> plans exist, but are only enforced if <code>REQUIRE_SUBSCRIPTION</code> is on. On a local computer, statistics work without logging in; in production an account is required, created by the administrator, and each user has a daily maximum of YouTube queries.</li>
 <li><strong>Scheduler and worker:</strong> periodically take a snapshot of tracked channels by querying the collectors.</li>
 </ul>
 </section>
