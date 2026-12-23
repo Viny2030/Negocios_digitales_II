@@ -44,14 +44,14 @@ def posts_on_views(posts: np.ndarray, views: np.ndarray, category: np.ndarray) -
     posts, views, category = _check(posts, views, category)
     # Vistas de t+1 según publicaciones de t, dadas las vistas y publicaciones de t-1. Las vistas de t no
     # se controlan: son parte del camino del efecto.
-    return _estimate(views[:, 2:], [posts[:, 1:-1], views[:, :-2], posts[:, :-2]], category, posts.shape[1])
+    return _estimate(views[:, 2:], [posts[:, 1:-1], views[:, :-2], posts[:, :-2]], category, count_weeks(posts, views))
 
 
 def views_on_posts(posts: np.ndarray, views: np.ndarray, category: np.ndarray) -> CausalEstimate:
     """P2. Acá sí se controlan las publicaciones de t: influyen en las vistas de t y en lo que se publica después."""
     posts, views, category = _check(posts, views, category)
     return _estimate(
-        posts[:, 2:], [views[:, 1:-1], posts[:, 1:-1], views[:, :-2], posts[:, :-2]], category, posts.shape[1],
+        posts[:, 2:], [views[:, 1:-1], posts[:, 1:-1], views[:, :-2], posts[:, :-2]], category, count_weeks(posts, views),
     )
 
 
@@ -59,9 +59,16 @@ def _check(posts, views, category):
     posts, views, category = np.asarray(posts, float), np.asarray(views, float), np.asarray(category)
     if posts.ndim != 2 or posts.shape != views.shape or category.shape != posts.shape[:1]:
         raise ValueError("posts y views tienen que ser matrices canal × semana iguales, con una categoría por canal")
-    if posts.shape[1] < MIN_WEEKS:
-        raise InsufficientPanelError(f"Hay {posts.shape[1]} semanas y hacen falta {MIN_WEEKS}")
+    if len(posts) < MIN_CHANNELS:
+        raise InsufficientPanelError(f"Hay {len(posts)} canales y hacen falta {MIN_CHANNELS}")
+    if count_weeks(posts, views) < MIN_WEEKS:
+        raise InsufficientPanelError(f"Hay {count_weeks(posts, views)} semanas con datos y hacen falta {MIN_WEEKS}")
     return posts, views, category
+
+
+def count_weeks(posts: np.ndarray, views: np.ndarray) -> int:
+    """Semanas con datos de suficientes canales: una semana sin fotos ocupa su lugar, pero no cuenta."""
+    return int(((np.isfinite(posts) & np.isfinite(views)).sum(axis=0) >= MIN_CHANNELS).sum())
 
 
 def _estimate(y: np.ndarray, regressors: list[np.ndarray], category: np.ndarray, weeks: int) -> CausalEstimate:

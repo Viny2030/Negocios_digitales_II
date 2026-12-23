@@ -1,6 +1,7 @@
 # Diseño: inferencia causal con grafos
 
-Estado al 23/12/2026: **etapa 1 hecha** (estimador y simulador); las etapas 2 a 4 no están programadas. Este archivo no incluye datos de canales de
+Estado al 23/12/2026: **etapas 1 y 2 hechas** (estimador, simulador y panel
+semanal); las etapas 3 y 4 no están programadas. Este archivo no incluye datos de canales de
 YouTube: los números de la sección 5 salen de datos simulados.
 
 ## 1. Preguntas
@@ -16,7 +17,7 @@ P1 es la pregunta principal. P2 se informa siempre al lado, porque es la explica
 ## 2. Qué se mide
 
 La unidad es **canal por semana**. No se usa el día: las estadísticas de YouTube a veces llegan sin actualizar
-y al día siguiente saltan.
+y al día siguiente saltan. Pasó el 07/12/2026.
 
 | Símbolo | Variable | Cómo se calcula |
 |---|---|---|
@@ -107,11 +108,15 @@ flowchart TD
   semanas; esta forma no. **Categoría y semana** se descuentan con un efecto por cada combinación.
 - **Margen de error** agrupado por canal, porque las semanas de un mismo canal no son independientes.
 - **No informa nada** con menos de 12 semanas o de 100 canales.
-- **Exclusiones, fijadas antes de mirar el resultado:** canales con menos de 1.000 vistas, semanas en las que
-  baja `total_posts` o `total_views`, semanas sin fotos en ambos extremos, extremos recortados al 1 % y 99 %.
-- **Canales nuevos:** cada canal entra desde su primera foto. No se mezcla con los anteriores sin separarlos,
-  porque la búsqueda automática elige canales ya populares.
-- Código: `app/services/causal_panel.py`. Solo usa `numpy`, que ya está instalado.
+- **Semanas:** de lunes a domingo, entre la foto de un domingo y la del siguiente. Si falta una, se usa la del día
+  de al lado y el cambio se lleva a siete días. Los días en que más de la mitad de los canales repite sus vistas se
+  tratan como días sin foto. El panel empieza el 30/11/2026, después del cambio de conteo.
+- **Exclusiones, fijadas antes de mirar el resultado:** semanas sin foto en ambos extremos, canales con menos de
+  1.000 vistas, semanas en las que baja `total_posts` o `total_views`. El crecimiento se recorta al 1 % y 99 %.
+- **Canales nuevos:** los que entraron con el panel ya empezado se comparan solo entre ellos, porque la búsqueda
+  automática elige canales ya populares. Los canales dados de baja se conservan.
+- Código: `app/services/weekly_panel.py` y `app/services/causal_panel.py`. Para ver cuántas semanas útiles hay:
+  `python -m scripts.estado_panel_causal`.
 
 ## 5. Prueba con datos simulados
 
@@ -164,9 +169,10 @@ después, y esa prueba daría falsas alarmas.
 
 | Hito | Fecha |
 |---|---|
-| Panel de 2.000 canales, primera foto | 11/12/2026 |
-| 12 semanas: primer resultado, exploratorio | 05/03/2027 |
-| 26 semanas: resultado principal | 11/06/2027 |
+| Primera semana del panel (unos 800 canales) | 30/11/2026 |
+| Primera semana completa con 2.000 canales | 14/12/2026 |
+| 12 semanas: primer resultado, exploratorio | 07/03/2027 |
+| 26 semanas: resultado principal | 13/06/2027 |
 
 **Depende de la autorización de YouTube.** Sin ella no se pueden guardar más de 30 días ni calcular métricas
 propias (ver [politicas_youtube.md](politicas_youtube.md)), y cuatro semanas no alcanzan para este método.
@@ -175,9 +181,9 @@ Los resultados por canal no se publican.
 ## 8. Etapas
 
 1. **Hecha.** Simulador y estimador, con tests que exigen recuperar un efecto conocido y no inventar uno nulo.
-2. Panel semanal y controles de calidad.
+2. **Hecha.** Panel semanal y controles de calidad.
 3. Pestaña "Causalidad", con acceso solo para el equipo: grafo, supuestos y avance de semanas. **No muestra
    ningún efecto antes de las 12 semanas.** Grafos y guía en español e inglés.
 4. Resultado exploratorio en marzo y principal en junio de 2027.
 
-Las etapas 2 y 3 se pueden programar y probar con datos simulados.
+La etapa 3 se puede programar y probar con datos simulados.
