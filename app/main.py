@@ -176,6 +176,16 @@ async def guia_antifraude_en() -> FileResponse:
     return FileResponse(STATIC_DIR / "antifraude_en.html", media_type="text/html")
 
 
+@app.get("/guia/causal", tags=["docs"], summary="Inferencia causal: grafo y supuestos (Español)", include_in_schema=False)
+async def guia_causal_es() -> FileResponse:
+    return FileResponse(STATIC_DIR / "causal.html", media_type="text/html")
+
+
+@app.get("/guia/en/causal", tags=["docs"], summary="Causal inference: graph and assumptions (English)", include_in_schema=False)
+async def guia_causal_en() -> FileResponse:
+    return FileResponse(STATIC_DIR / "causal_en.html", media_type="text/html")
+
+
 @app.get("/health", tags=["health"], summary="Control de salud: la app responde y llega a la base")
 async def health() -> JSONResponse:
     """200 si la base responde en menos de 5 segundos; si no, 503. Es el healthcheck de Railway."""

@@ -5,6 +5,7 @@ Cada semana va de lunes a domingo y se mide entre la foto del domingo anterior y
 una, se usa la del día de al lado y el cambio se lleva a siete días.
 """
 
+import asyncio
 from dataclasses import dataclass
 from datetime import date, timedelta
 
@@ -32,13 +33,25 @@ class WeeklyPanel:
     groups: np.ndarray  # categoría, separando a los canales que entraron con el panel ya empezado
     channels: list[int]
     weeks: list[date]  # lunes de cada semana
-    stale_days: list[date]  # días en que YouTube no actualizó las estadísticas
+    stale_days: list[date]  # días que repiten las vistas del anterior: YouTube no actualizó o la foto es copia
     excluded: dict[str, int]  # semanas-canal descartadas, por motivo
 
     @property
     def usable_weeks(self) -> int:
         """Semanas con datos de suficientes canales."""
         return count_weeks(self.posts, self.views)
+
+    @property
+    def channels_by_week(self) -> list[int]:
+        return [int(n) for n in (np.isfinite(self.posts) & np.isfinite(self.views)).sum(axis=0)]
+
+    @property
+    def expected_date(self) -> date | None:
+        """Domingo en que se llegaría al mínimo si no se pierde ninguna semana. None si ya se llegó."""
+        if not self.missing_weeks:
+            return None
+        closed = self.weeks[-1] + timedelta(days=6) if self.weeks else PANEL_START - timedelta(days=1)
+        return closed + timedelta(weeks=self.missing_weeks)
 
     @property
     def missing_weeks(self) -> int:
@@ -54,7 +67,7 @@ async def load_weekly_panel(session: AsyncSession, platform: str = "youtube") ->
         .join(TrackedChannel, TrackedChannel.id == snap.tracked_channel_id)
         .where(TrackedChannel.platform == platform, snap.snapshot_date >= PANEL_START - timedelta(days=2))
     )
-    return build_weekly_panel(pd.DataFrame(rows.all(), columns=_COLUMNS))
+    return await asyncio.to_thread(build_weekly_panel, pd.DataFrame(rows.all(), columns=_COLUMNS))
 
 
 def build_weekly_panel(photos: pd.DataFrame, start: date = PANEL_START) -> WeeklyPanel:
@@ -101,8 +114,8 @@ def build_weekly_panel(photos: pd.DataFrame, start: date = PANEL_START) -> Weekl
         posts=a, views=g, groups=2 * category + late, channels=[int(c) for c in posts.index],
         weeks=[(s + pd.Timedelta(days=1)).date() for s in sundays[:-1]], stale_days=[d.date() for d in stale],
         excluded={
-            "sin foto en un extremo": int((~complete).sum()), "menos de 1.000 vistas": int(small.sum()),
-            "bajó la cantidad de videos": int(fewer_posts.sum()), "bajaron las vistas": int(fewer_views.sum()),
+            "missing_photo": int((~complete).sum()), "small_channel": int(small.sum()),
+            "fewer_videos": int(fewer_posts.sum()), "fewer_views": int(fewer_views.sum()),
         },
     )
 

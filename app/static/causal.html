@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inferencia causal: publicaciones y vistas</title>
+<style>
+:root { color-scheme: light dark; --bg:#ffffff; --fg:#1f2328; --muted:#59636e; --card:#f6f8fa; --line:#d1d9e0; --accent:#0969da; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#0d1117; --fg:#e6edf3; --muted:#9198a1; --card:#151b23; --line:#3d444d; --accent:#4493f8; } }
+:root[data-theme="dark"] { --bg:#0d1117; --fg:#e6edf3; --muted:#9198a1; --card:#151b23; --line:#3d444d; --accent:#4493f8; }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width:1180px; margin:0 auto; padding:32px 20px 64px; }
+nav.top { display:flex; gap:16px; justify-content:space-between; font-size:14px; margin-bottom:24px; }
+a { color:var(--accent); }
+h1 { font-size:28px; margin:0 0 8px; }
+h2 { font-size:20px; margin:40px 0 6px; scroll-margin-top:16px; }
+p.lead, p.intro { color:var(--muted); margin:0 0 12px; }
+p.stance { border-left:3px solid var(--accent); padding:8px 12px; background:var(--card); border-radius:4px; }
+ol.toc { columns:2; font-size:15px; padding-left:20px; }
+figure { margin:12px 0 0; padding:16px; background:var(--card); border:1px solid var(--line); border-radius:8px; overflow-x:auto; }
+pre.mermaid { margin:0; font:13px/1.4 ui-monospace, SFMono-Regular, Consolas, monospace; white-space:pre; }
+pre.mermaid[data-processed="true"] { display:flex; justify-content:center; white-space:normal; }
+p.offline { font-size:13px; color:var(--muted); }
+
+table { border-collapse:collapse; margin:12px 0; font-size:15px; }
+th, td { text-align:left; padding:6px 12px; border-bottom:1px solid var(--line); vertical-align:top; }
+li { margin:4px 0; }
+</style>
+</head>
+<body>
+<main>
+<nav class="top"><a href="/dashboard">← Volver al panel</a><a href="/guia/en/causal">English</a></nav>
+<h1>Inferencia causal: publicaciones y vistas</h1>
+<p class="lead">Qué se quiere averiguar, qué se supone y cómo se calcula.</p>
+<p class="stance">Una correlación dice que dos cosas se mueven juntas, no que una cause la otra. Los resultados valen solo bajo los supuestos de esta página y no se presentan como demostrados.</p>
+<h2>Las dos preguntas</h2>
+<ol>
+<li>Si un canal publica más una semana, ¿crecen más sus vistas la semana siguiente?</li>
+<li>Si a un canal le crecen las vistas, ¿publica más la semana siguiente? Se informa siempre junto a la primera, porque es la explicación rival.</li>
+</ol>
+<h2>El grafo causal</h2>
+<p class="intro">Cada flecha es un supuesto: esto puede causar aquello. Las gruesas son el efecto que se busca. Las punteadas son la amenaza que el método no resuelve.</p>
+<figure><pre class="mermaid">
+flowchart LR
+    U["U · Lo propio del canal&lt;br/&gt;no observado, fijo"]
+    C["C · Semana de la categoría"]
+    E["E · Hecho propio de la semana&lt;br/&gt;no observado"]
+    A0["A · Publicaciones&lt;br/&gt;semana anterior"]
+    G0["G · Crecimiento de vistas&lt;br/&gt;semana anterior"]
+    A1["A · Publicaciones&lt;br/&gt;esta semana"]
+    G1["G · Crecimiento de vistas&lt;br/&gt;esta semana"]
+    G2["G · Crecimiento de vistas&lt;br/&gt;semana siguiente"]
+    A0 --&gt; A1
+    A0 --&gt; G1
+    G0 --&gt; A1
+    G0 --&gt; G1
+    A1 ==&gt; G1
+    A1 ==&gt; G2
+    G1 ==&gt; G2
+    C --&gt; A1
+    C --&gt; G1
+    U --&gt; A1
+    U --&gt; G1
+    U --&gt; G2
+    E -.-&gt; A1
+    E -.-&gt; G1
+    E -.-&gt; G2
+    classDef efecto fill:#dbeafe,stroke:#1d4ed8,color:#0f172a
+    classDef oculto fill:#fef3c7,stroke:#b45309,color:#0f172a
+    class A1,G1,G2 efecto
+    class U,E oculto
+</pre></figure>
+<h2>Qué se descuenta para aislar el efecto</h2>
+<table>
+<thead><tr><th>Se descuenta</th><th>Cómo</th></tr></thead>
+<tbody>
+<tr><td>Lo propio de cada canal</td><td>El canal se compara consigo mismo</td></tr>
+<tr><td>Lo que le pasa a toda la categoría esa semana</td><td>Se compara con canales de la misma categoría y semana</td></tr>
+<tr><td>Lo que ya venía pasando</td><td>Se tienen en cuenta las publicaciones y las vistas de la semana previa</td></tr>
+<tr><td>Un hecho propio de esa semana (un viral, una noticia)</td><td>No se puede descontar: no lo observamos</td></tr>
+</tbody>
+</table>
+<h2>Supuestos</h2>
+<ol>
+<li>No hay un hecho propio de la semana que mueva a la vez publicaciones y vistas. Es el más débil: con datos simulados, uno de fuerza media inventó un efecto donde no había ninguno.</li>
+<li>Lo que un canal publica no cambia las vistas de los otros canales seguidos.</li>
+<li>El efecto es parecido entre canales. Se revisa separando por tamaño y categoría.</li>
+<li>El cambio en la cantidad de videos representa lo publicado. Borrar videos lo distorsiona, y esas semanas se descartan.</li>
+</ol>
+<h2>Los pasos del cálculo</h2>
+<p class="intro">Con menos de 12 semanas útiles no se informa ningún efecto.</p>
+<figure><pre class="mermaid">
+flowchart TD
+    F["Fotos diarias"] --&gt; W["Panel canal por semana"]
+    W --&gt; V{"¿Hay 12 semanas&lt;br/&gt;y pasa los controles?"}
+    V -- "No" --&gt; X["No se muestra ningún efecto&lt;br/&gt;se informa qué falta"]
+    V -- "Sí" --&gt; M["Modelo con canal, categoría-semana&lt;br/&gt;y semana previa"]
+    M --&gt; B["Margen de error&lt;br/&gt;agrupado por canal"]
+    B --&gt; R["Pruebas de refutación"]
+    R --&gt; I["Informe: efecto, margen,&lt;br/&gt;supuestos y sensibilidad"]
+</pre></figure>
+<h2>Cómo leer un resultado</h2>
+<p>La forma correcta es: «bajo estos supuestos, los datos son compatibles con un efecto de X, entre Y y Z». No corresponde decir que publicar más hace crecer un canal, ni usarlo para predecir un canal en particular.</p>
+<p class="offline">Si no ves los grafos, el navegador no pudo cargar Mermaid y queda a la vista su código fuente.</p>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@12.3.0/dist/mermaid.min.js" integrity="sha384-HHW54r639fK42Ip0coGF3mz8oSiGn0eEoWNTLs75X7H63pLSDBa0Tqs0RwGmLlXE" crossorigin="anonymous"></script>
+<script>
+  (function () {
+    var params = new URLSearchParams(window.location.search);
+    var forced = params.get("theme");
+    if (forced === "dark" || forced === "light") { document.documentElement.setAttribute("data-theme", forced); }
+    var attr = document.documentElement.getAttribute("data-theme");
+    var dark = attr ? attr === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
+    if (window.mermaid) {
+      window.mermaid.initialize({ startOnLoad: true, securityLevel: "strict", theme: dark ? "dark" : "default",
+        flowchart: { htmlLabels: true, useMaxWidth: true }, sequence: { useMaxWidth: true } });
+    }
+  })();
+</script>
+</body>
+</html>

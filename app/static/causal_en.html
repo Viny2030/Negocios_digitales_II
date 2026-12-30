@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Causal inference: posts and views</title>
+<style>
+:root { color-scheme: light dark; --bg:#ffffff; --fg:#1f2328; --muted:#59636e; --card:#f6f8fa; --line:#d1d9e0; --accent:#0969da; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#0d1117; --fg:#e6edf3; --muted:#9198a1; --card:#151b23; --line:#3d444d; --accent:#4493f8; } }
+:root[data-theme="dark"] { --bg:#0d1117; --fg:#e6edf3; --muted:#9198a1; --card:#151b23; --line:#3d444d; --accent:#4493f8; }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width:1180px; margin:0 auto; padding:32px 20px 64px; }
+nav.top { display:flex; gap:16px; justify-content:space-between; font-size:14px; margin-bottom:24px; }
+a { color:var(--accent); }
+h1 { font-size:28px; margin:0 0 8px; }
+h2 { font-size:20px; margin:40px 0 6px; scroll-margin-top:16px; }
+p.lead, p.intro { color:var(--muted); margin:0 0 12px; }
+p.stance { border-left:3px solid var(--accent); padding:8px 12px; background:var(--card); border-radius:4px; }
+ol.toc { columns:2; font-size:15px; padding-left:20px; }
+figure { margin:12px 0 0; padding:16px; background:var(--card); border:1px solid var(--line); border-radius:8px; overflow-x:auto; }
+pre.mermaid { margin:0; font:13px/1.4 ui-monospace, SFMono-Regular, Consolas, monospace; white-space:pre; }
+pre.mermaid[data-processed="true"] { display:flex; justify-content:center; white-space:normal; }
+p.offline { font-size:13px; color:var(--muted); }
+
+table { border-collapse:collapse; margin:12px 0; font-size:15px; }
+th, td { text-align:left; padding:6px 12px; border-bottom:1px solid var(--line); vertical-align:top; }
+li { margin:4px 0; }
+</style>
+</head>
+<body>
+<main>
+<nav class="top"><a href="/dashboard">← Back to the dashboard</a><a href="/guia/causal">Español</a></nav>
+<h1>Causal inference: posts and views</h1>
+<p class="lead">What we want to find out, what we assume and how it is calculated.</p>
+<p class="stance">A correlation says that two things move together, not that one causes the other. Results hold only under the assumptions on this page and are not presented as proven.</p>
+<h2>The two questions</h2>
+<ol>
+<li>If a channel posts more in one week, do its views grow more the following week?</li>
+<li>If a channel&#x27;s views grow, does it post more the following week? This is always reported next to the first question, because it is the rival explanation.</li>
+</ol>
+<h2>The causal graph</h2>
+<p class="intro">Each arrow is an assumption: this can cause that. Thick arrows are the effect we are looking for. Dotted arrows are the threat that the method does not solve.</p>
+<figure><pre class="mermaid">
+flowchart LR
+    U["U · What is specific to the channel&lt;br/&gt;unobserved, fixed"]
+    C["C · Category week"]
+    E["E · Event specific to the week&lt;br/&gt;unobserved"]
+    A0["A · Posts&lt;br/&gt;previous week"]
+    G0["G · View growth&lt;br/&gt;previous week"]
+    A1["A · Posts&lt;br/&gt;this week"]
+    G1["G · View growth&lt;br/&gt;this week"]
+    G2["G · View growth&lt;br/&gt;next week"]
+    A0 --&gt; A1
+    A0 --&gt; G1
+    G0 --&gt; A1
+    G0 --&gt; G1
+    A1 ==&gt; G1
+    A1 ==&gt; G2
+    G1 ==&gt; G2
+    C --&gt; A1
+    C --&gt; G1
+    U --&gt; A1
+    U --&gt; G1
+    U --&gt; G2
+    E -.-&gt; A1
+    E -.-&gt; G1
+    E -.-&gt; G2
+    classDef effect fill:#dbeafe,stroke:#1d4ed8,color:#0f172a
+    classDef hidden fill:#fef3c7,stroke:#b45309,color:#0f172a
+    class A1,G1,G2 effect
+    class U,E hidden
+</pre></figure>
+<h2>What is removed to isolate the effect</h2>
+<table>
+<thead><tr><th>Removed</th><th>How</th></tr></thead>
+<tbody>
+<tr><td>What is specific to each channel</td><td>The channel is compared with itself</td></tr>
+<tr><td>What happens to the whole category that week</td><td>It is compared with channels in the same category and week</td></tr>
+<tr><td>What was already happening</td><td>Posts and views from the previous week are taken into account</td></tr>
+<tr><td>An event specific to that week (a viral video, a news story)</td><td>It cannot be removed: we do not observe it</td></tr>
+</tbody>
+</table>
+<h2>Assumptions</h2>
+<ol>
+<li>No event specific to the week moves both posts and views. This is the weakest one: with simulated data, a medium-strength event produced an effect where there was none.</li>
+<li>What one channel posts does not change the views of the other tracked channels.</li>
+<li>The effect is similar across channels. This is checked by splitting by size and category.</li>
+<li>The change in the number of videos represents what was posted. Deleting videos distorts it, and those weeks are discarded.</li>
+</ol>
+<h2>The calculation steps</h2>
+<p class="intro">With fewer than 12 usable weeks, no effect is reported.</p>
+<figure><pre class="mermaid">
+flowchart TD
+    F["Daily snapshots"] --&gt; W["Channel-by-week panel"]
+    W --&gt; V{"Are there 12 weeks&lt;br/&gt;and do checks pass?"}
+    V -- "No" --&gt; X["No effect is shown&lt;br/&gt;what is missing is reported"]
+    V -- "Yes" --&gt; M["Model with channel, category-week&lt;br/&gt;and previous week"]
+    M --&gt; B["Margin of error&lt;br/&gt;clustered by channel"]
+    B --&gt; R["Refutation tests"]
+    R --&gt; I["Report: effect, margin,&lt;br/&gt;assumptions and sensitivity"]
+</pre></figure>
+<h2>How to read a result</h2>
+<p>The right wording is: “under these assumptions, the data are compatible with an effect of X, between Y and Z”. It is not correct to say that posting more makes a channel grow, or to use it to predict a particular channel.</p>
+<p class="offline">If you cannot see the graphs, the browser could not load Mermaid and their source code is shown.</p>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@12.3.0/dist/mermaid.min.js" integrity="sha384-HHW54r639fK42Ip0coGF3mz8oSiGn0eEoWNTLs75X7H63pLSDBa0Tqs0RwGmLlXE" crossorigin="anonymous"></script>
+<script>
+  (function () {
+    var params = new URLSearchParams(window.location.search);
+    var forced = params.get("theme");
+    if (forced === "dark" || forced === "light") { document.documentElement.setAttribute("data-theme", forced); }
+    var attr = document.documentElement.getAttribute("data-theme");
+    var dark = attr ? attr === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
+    if (window.mermaid) {
+      window.mermaid.initialize({ startOnLoad: true, securityLevel: "strict", theme: dark ? "dark" : "default",
+        flowchart: { htmlLabels: true, useMaxWidth: true }, sequence: { useMaxWidth: true } });
+    }
+  })();
+</script>
+</body>
+</html>

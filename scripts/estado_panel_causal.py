@@ -6,19 +6,21 @@ Muestra cuántas semanas útiles hay para el análisis causal y qué se descart�
 
 import asyncio
 
-import numpy as np
-
 from app.db.session import get_session_ctx
 from app.services.weekly_panel import WeeklyPanel, load_weekly_panel
+
+REASONS = {
+    "missing_photo": "sin foto en un extremo", "small_channel": "menos de 1.000 vistas",
+    "fewer_videos": "bajó la cantidad de videos", "fewer_views": "bajaron las vistas",
+}
 
 
 def describe(panel: WeeklyPanel) -> str:
     lines = [f"Canales: {len(panel.channels)} · semanas cerradas: {len(panel.weeks)} · útiles: {panel.usable_weeks}"]
-    counts = np.isfinite(panel.views).sum(axis=0)
-    lines += [f"  semana del {week:%d/%m/%Y}: {n} canales con dato" for week, n in zip(panel.weeks, counts, strict=True)]
+    lines += [f"  semana del {week:%d/%m/%Y}: {n} canales con dato" for week, n in zip(panel.weeks, panel.channels_by_week, strict=True)]
     if panel.stale_days:
-        lines.append("Días en que YouTube no actualizó: " + ", ".join(f"{d:%d/%m/%Y}" for d in panel.stale_days))
-    lines += [f"Descartadas, {reason}: {n}" for reason, n in panel.excluded.items()]
+        lines.append("Días que no se usan, porque repiten las vistas del anterior: " + ", ".join(f"{d:%d/%m/%Y}" for d in panel.stale_days))
+    lines += [f"Descartadas, {REASONS[reason]}: {n}" for reason, n in panel.excluded.items()]
     ready = "Ya se puede estimar." if not panel.missing_weeks else f"Faltan {panel.missing_weeks} semanas para poder estimar."
     return "\n".join([*lines, ready])
 
