@@ -29,7 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_current_user, verify_admin_token, verify_registration_allowed
 from app.core.exceptions import InvalidCredentialsError, UserNotFoundError
 from app.core.rate_limit import limit_account_attempts, limit_auth_attempts
-from app.core.security import create_access_token, verify_password
+from app.core.security import create_access_token, hash_password, verify_password
 from app.db.models import User
 from app.db.session import get_session
 from app.models.schemas import (
@@ -42,6 +42,7 @@ from app.models.schemas import (
 from app.services.users import create_user, get_user_by_email, set_user_plan
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+_NO_USER_HASH = hash_password("cuenta-inexistente")
 
 
 def _user_out(user: User) -> UserOut:
@@ -65,7 +66,9 @@ async def register(payload: UserRegisterRequest, session: AsyncSession = Depends
 async def login(payload: UserLoginRequest, session: AsyncSession = Depends(get_session)) -> TokenResponse:
     limit_account_attempts(payload.email)
     user = await get_user_by_email(session, payload.email)
-    if user is None or not verify_password(payload.password, user.hashed_password):
+    # Se comprueba aunque la cuenta no exista: responder antes delata qué correos están registrados.
+    matches = verify_password(payload.password, user.hashed_password if user else _NO_USER_HASH)
+    if user is None or not matches:
         raise InvalidCredentialsError()
     token = create_access_token(user.id, user.email)
     return TokenResponse(access_token=token, user=_user_out(user))

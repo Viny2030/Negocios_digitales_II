@@ -293,6 +293,16 @@ async def find_channel_type_by_name(session: AsyncSession, name: str) -> Channel
     return result.scalar_one_or_none()
 
 
+async def _free_slug(session: AsyncSession, name: str) -> str:
+    """`slugify(name)`, numerado si ya lo usa otro tipo: "C++" y "C#" dan el mismo."""
+    base = slug = slugify(name)
+    number = 1
+    while (await session.execute(select(ChannelType.id).where(ChannelType.slug == slug))).first() is not None:
+        number += 1
+        slug = f"{base}-{number}"
+    return slug
+
+
 async def create_channel_type(session: AsyncSession, name: str, description: str | None = None) -> ChannelType:
     """
     Crea un tipo de canal propio (`is_custom=True`). Usado por
@@ -304,7 +314,7 @@ async def create_channel_type(session: AsyncSession, name: str, description: str
     name = name.strip()
     if await find_channel_type_by_name(session, name) is not None:
         raise DuplicateChannelTypeError(name)
-    channel_type = ChannelType(name=name, slug=slugify(name), description=description, is_custom=True)
+    channel_type = ChannelType(name=name, slug=await _free_slug(session, name), description=description, is_custom=True)
     session.add(channel_type)
     await session.commit()
     await session.refresh(channel_type)
@@ -323,7 +333,7 @@ async def get_or_create_channel_type_by_name(session: AsyncSession, name: str) -
     if existing is not None:
         return existing
     name = name.strip()
-    channel_type = ChannelType(name=name, slug=slugify(name), is_custom=True)
+    channel_type = ChannelType(name=name, slug=await _free_slug(session, name), is_custom=True)
     session.add(channel_type)
     await session.commit()
     await session.refresh(channel_type)

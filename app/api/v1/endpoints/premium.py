@@ -14,7 +14,7 @@ import time
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import require_premium
+from app.api.deps import DbId, require_premium
 from app.core.exceptions import InsufficientDataError, TrackedChannelNotFoundError
 from app.db.session import get_session
 from app.models.domain import Platform
@@ -32,10 +32,17 @@ from app.services.tracked_channels import get_tracked, snapshot_history
 
 router = APIRouter(prefix="/premium", tags=["premium"], dependencies=[Depends(require_premium)])
 
+MAX_WEEKS_AHEAD = 520
+MAX_PROJECTIONS = 52
+
 
 def _parse_weeks_ahead(raw: str) -> list[int]:
-    weeks = [int(w) for w in raw.split(",") if w.strip()]
-    return weeks or [1, 4, 12]
+    parts = [w.strip() for w in raw.split(",") if w.strip()]
+    if len(parts) > MAX_PROJECTIONS or not all(w.isdecimal() and 1 <= int(w) <= MAX_WEEKS_AHEAD for w in parts):
+        raise InsufficientDataError(
+            f"weeks_ahead: hasta {MAX_PROJECTIONS} números de semanas entre 1 y {MAX_WEEKS_AHEAD}, separados por coma"
+        )
+    return [int(w) for w in parts] or [1, 4, 12]
 
 
 @router.get(
@@ -44,7 +51,7 @@ def _parse_weeks_ahead(raw: str) -> list[int]:
     summary="[Premium] Proyección de tendencia por métrica (extrapolación lineal sobre el histórico semanal)",
 )
 async def channel_projections(
-    tracked_id: int,
+    tracked_id: DbId,
     weeks_ahead: str = Query("1,4,12", description="Semanas a proyectar, separadas por coma (ej: '1,4,12')"),
     session: AsyncSession = Depends(get_session),
 ) -> ChannelProjectionResponse:
@@ -83,7 +90,7 @@ async def channel_projections(
     summary="[Premium] Recomendaciones de política general para mejorar cada métrica",
 )
 async def channel_recommendations(
-    tracked_id: int, session: AsyncSession = Depends(get_session),
+    tracked_id: DbId, session: AsyncSession = Depends(get_session),
 ) -> ChannelRecommendationResponse:
     start = time.perf_counter()
 

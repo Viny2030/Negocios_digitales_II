@@ -4,13 +4,17 @@ y la entidad universal `UnifiedChannel` que normaliza YouTube y TikTok
 bajo un mismo esquema.
 """
 from datetime import date, datetime
+from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 from app.core.config import get_settings
 from app.models.domain import ContentFormat, ContentTier, Plan, Platform
 
 _settings = get_settings()
+
+# Los id son INTEGER: uno más grande hacía fallar la consulta a la base.
+MAX_DB_ID = 2**31 - 1
 
 # ─────────────────────────────────────────────────────────────────────────
 # Entidad Universal Canal
@@ -357,7 +361,9 @@ class OverviewResponse(BaseModel):
 class ChannelTypeCreate(BaseModel):
     """Payload de POST /api/v1/catalog/types — crear un tipo de canal propio."""
 
-    name: str = Field(..., min_length=1, max_length=120, description="Nombre del tipo (ej: 'Finanzas personales')")
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)] = Field(
+        ..., description="Nombre del tipo (ej: 'Finanzas personales')",
+    )
     description: str | None = Field(None, max_length=500)
 
 
@@ -380,7 +386,7 @@ class ChannelTypeListResponse(BaseModel):
 class SetChannelTypeRequest(BaseModel):
     """Payload de PATCH /api/v1/catalog/channels/{tracked_id}/type."""
 
-    channel_type_id: int | None = Field(None, description="null = quitar el tipo asignado")
+    channel_type_id: int | None = Field(None, ge=0, le=MAX_DB_ID, description="null = quitar el tipo asignado")
 
 
 class ChannelTypeCount(BaseModel):
@@ -445,13 +451,13 @@ class TrackedChannelCreate(BaseModel):
     """Payload de POST /api/v1/tracking/channels."""
 
     platform: Platform = Field(..., description="youtube | tiktok")
-    identifier: str = Field(
-        ..., min_length=1, max_length=200,
+    identifier: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)] = Field(
+        ...,
         description="ID nativo del canal (p. ej. 'UCxxxx' en YouTube) o @handle",
     )
     label: str | None = Field(None, max_length=200, description="Etiqueta propia, opcional (ej: 'Competidor A')")
     channel_type_id: int | None = Field(
-        None, description="Id de un tipo de canal ya existente (ver GET /catalog/types)",
+        None, ge=0, le=MAX_DB_ID, description="Id de un tipo de canal ya existente (ver GET /catalog/types)",
     )
     channel_type_name: str | None = Field(
         None, max_length=120,
@@ -462,6 +468,13 @@ class TrackedChannelCreate(BaseModel):
             "Se ignora si `channel_type_id` viene seteado."
         ),
     )
+
+    @field_validator("platform")
+    @classmethod
+    def _una_sola_plataforma(cls, value: Platform) -> Platform:
+        if value == Platform.ALL:
+            raise ValueError("elegí youtube o tiktok: un canal es de una sola plataforma")
+        return value
 
 
 class ChannelSnapshotOut(BaseModel):

@@ -22,8 +22,9 @@ Poner `REQUIRE_SUBSCRIPTION=true` en `.env` para exigir de verdad sesión +
 plan activo (p. ej. para una demo/entrega formal del sistema de planes).
 """
 import secrets
+from typing import Annotated
 
-from fastapi import Depends, Header, Request
+from fastapi import Depends, Header, Path, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import quota
@@ -38,9 +39,13 @@ from app.core.exceptions import (
 from app.core.security import decode_access_token
 from app.db.models import User
 from app.db.session import get_session
+from app.models.schemas import MAX_DB_ID
 from app.services.users import get_user_by_id, open_report_window
 
 settings = get_settings()
+
+# Id de la base en la ruta: fuera de rango responde 422.
+DbId = Annotated[int, Path(ge=0, le=MAX_DB_ID)]
 
 
 async def verify_admin_token(x_admin_token: str | None = Header(default=None)) -> None:
