@@ -16,9 +16,14 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import require_full_access, verify_admin_token
+from app.api.deps import DbId, require_full_access, verify_admin_token
 from app.core.config import get_settings
-from app.core.exceptions import ChannelNotFoundError, InsufficientDataError, TrackedChannelNotFoundError
+from app.core.exceptions import (
+    ChannelNotFoundError,
+    ChannelTypeNotFoundError,
+    InsufficientDataError,
+    TrackedChannelNotFoundError,
+)
 from app.db.models import ChannelType
 from app.db.session import get_session
 from app.models.domain import Platform
@@ -116,6 +121,10 @@ async def add_tracked_channel(
     lo busca por nombre o lo crea de una si no existe todavía. Si vienen
     los dos, `channel_type_id` gana.
     """
+    # Antes de consultar la API: no gasta cuota ni guarda un canal apuntando a un tipo que no existe.
+    if payload.channel_type_id is not None and await get_channel_type(session, payload.channel_type_id) is None:
+        raise ChannelTypeNotFoundError(payload.channel_type_id)
+
     collector = _COLLECTORS[payload.platform]()
     raw = await collector.get_channel(payload.identifier)
     if raw is None:
@@ -233,7 +242,7 @@ async def list_tracked_channels(
 @router.delete(
     "/channels/{tracked_id}", dependencies=[Depends(verify_admin_token)], summary="Dejar de trackear un canal",
 )
-async def remove_tracked_channel(tracked_id: int, session: AsyncSession = Depends(get_session)) -> dict:
+async def remove_tracked_channel(tracked_id: DbId, session: AsyncSession = Depends(get_session)) -> dict:
     """
     Baja lógica (`active=False`): el historial de snapshots ya tomado se
     conserva, solo se excluye del próximo job diario y de los listados
@@ -251,7 +260,7 @@ async def remove_tracked_channel(tracked_id: int, session: AsyncSession = Depend
     dependencies=[Depends(require_full_access)],
 )
 async def channel_history(
-    tracked_id: int, days: int = Query(30, ge=1, le=365), session: AsyncSession = Depends(get_session),
+    tracked_id: DbId, days: int = Query(30, ge=1, le=365), session: AsyncSession = Depends(get_session),
 ) -> ChannelHistoryResponse:
     start = time.perf_counter()
     tracked = await get_tracked(session, tracked_id)
@@ -273,7 +282,7 @@ async def channel_history(
     dependencies=[Depends(require_full_access)],
 )
 async def tracked_audience_integrity(
-    tracked_id: int, session: AsyncSession = Depends(get_session),
+    tracked_id: DbId, session: AsyncSession = Depends(get_session),
 ) -> TrackedAudienceResponse:
     start = time.perf_counter()
     tracked = await get_tracked(session, tracked_id)

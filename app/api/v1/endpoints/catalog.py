@@ -18,7 +18,7 @@ import time
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import require_login, verify_admin_token
+from app.api.deps import DbId, require_login, verify_admin_token
 from app.api.v1.endpoints.tracking import _tracked_out
 from app.core.exceptions import ChannelTypeNotFoundError, TrackedChannelNotFoundError
 from app.db.session import get_session
@@ -78,7 +78,7 @@ async def add_channel_type(
     "/types/{type_id}", dependencies=[Depends(verify_admin_token)],
     summary="Borrar un tipo de canal (falla si algún canal trackeado todavía lo tiene asignado)",
 )
-async def remove_channel_type(type_id: int, session: AsyncSession = Depends(get_session)) -> dict:
+async def remove_channel_type(type_id: DbId, session: AsyncSession = Depends(get_session)) -> dict:
     await delete_channel_type(session, type_id)
     return {"status": "ok", "id": type_id}
 
@@ -152,7 +152,7 @@ async def get_catalog_stock(
     summary="Asignar (o quitar) el tipo de canal de un canal ya trackeado",
 )
 async def update_channel_type(
-    tracked_id: int, payload: SetChannelTypeRequest, session: AsyncSession = Depends(get_session),
+    tracked_id: DbId, payload: SetChannelTypeRequest, session: AsyncSession = Depends(get_session),
 ) -> TrackedChannelOut:
     tracked = await get_tracked(session, tracked_id)
     if tracked is None:
