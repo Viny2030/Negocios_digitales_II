@@ -140,7 +140,27 @@ async def validar_origen(conn: AsyncConnection) -> tuple[Informe, dict[str, list
                         f"{tabla.name}.{col.name}: valor duplicado en columna UNIQUE: {dup[0]!r}"
                     )
 
+    await _validar_referencias(conn, columnas_a_copiar, informe)
     return informe, columnas_a_copiar
+
+
+async def _validar_referencias(conn: AsyncConnection, columnas: dict[str, list[str]], informe: Informe) -> None:
+    """SQLite no hace cumplir las claves foráneas: una fila huérfana corta la copia en Postgres."""
+    for tabla in _tablas():
+        for fk in tabla.foreign_keys:
+            hija, padre = fk.parent, fk.column
+            if hija.name not in columnas[tabla.name] or padre.name not in columnas[padre.table.name]:
+                continue
+            huerfanas = (
+                await conn.execute(
+                    select(func.count()).select_from(tabla).where(hija.is_not(None), hija.not_in(select(padre)))
+                )
+            ).scalar_one()
+            if huerfanas:
+                informe.errores.append(
+                    f"{tabla.name}.{hija.name}: {huerfanas} filas apuntan a un {padre.table.name}.{padre.name} que no existe. "
+                    "Corregilas antes de migrar."
+                )
 
 
 async def _sumas_bigint(conn: AsyncConnection) -> dict[str, int]:
