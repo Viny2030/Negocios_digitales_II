@@ -440,6 +440,10 @@ ni buildpacks).
 1. **Conectar el repo**: en Railway, "New Project" → "Deploy from GitHub
    repo" → elegir `Viny2030/Negocios_digitales_II`. Railway arma el build
    con el `Dockerfile` de la raíz.
+   Antes de que el servicio arranque contra Postgres hay que migrar el histórico
+   (`scripts/migrar_sqlite_a_postgres.py`): al arrancar, la app carga datos
+   iniciales y la migración exige una base vacía. El orden completo, incluido el
+   secret `DATABASE_URL` de GitHub, está en `docs/deploy_railway.md`.
 2. **Agregar Postgres**: "New" → "Database" → "Add PostgreSQL" dentro del
    mismo proyecto. El filesystem del contenedor de la API es efímero (se
    borra en cada redeploy/restart), así que el histórico de
